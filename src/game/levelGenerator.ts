@@ -1,28 +1,33 @@
 import { Direction, NodeColor } from '../config/gameConfig';
 
-export interface EnergyNode {
-  id: number;
+export interface GridCell {
   row: number;
   col: number;
+}
+
+export interface EnergyNode {
+  id: number;
+  row: number; // head row
+  col: number; // head col
+  segments: GridCell[]; // segments[0] = head, segments[1..] = winding tail
   dir: Direction;
   color: NodeColor;
   iceHits: number; // 0 = unlocked, 1-2 = encased in ice
   // Runtime animation state
-  x: number;
-  y: number;
+  offsetX: number;
+  offsetY: number;
   vx: number;
   vy: number;
   state: 'idle' | 'launching' | 'bouncing' | 'cleared';
   bounceProgress: number;
-  hitRow?: number;
-  hitCol?: number;
+  hitDistCells?: number;
 }
 
 export interface ExitPort {
   side: 'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT';
-  index: number; // row or col index
+  index: number;
   color: NodeColor;
-  pulse: number; // 0..1 animation
+  pulse: number;
 }
 
 export interface RotatorTile {
@@ -39,7 +44,6 @@ export interface LevelData {
   rotators: RotatorTile[];
 }
 
-// Deterministic Mulberry32 PRNG
 function createRng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -109,14 +113,6 @@ export function generateLevel(level: number): LevelData {
     }
   }
 
-  // Reverse-generation: place nodes from empty board outward-inward
-  // A node placed at (r, c) with direction `dir` is valid if no already-placed node
-  // lies on its ray to the border. That guarantees reverse-order solvability!
-  const targetCount = Math.min(
-    gridSize * gridSize - 2,
-    Math.floor(gridSize * gridSize * (isBoss ? 0.68 : 0.48 + Math.min(0.18, level * 0.008)))
-  );
-
   const occupied = new Set<string>();
   const nodes: EnergyNode[] = [];
   const dirs: Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
@@ -140,36 +136,73 @@ export function generateLevel(level: number): LevelData {
     return sideColorMap.RIGHT[r];
   };
 
+  const targetFillRatio = isBoss ? 0.72 : Math.min(0.7, 0.48 + level * 0.008);
+  const targetCells = Math.floor(gridSize * gridSize * targetFillRatio);
+  const maxSnakeLen = level <= 5 ? 3 : level <= 15 ? 4 : 6;
+
   let attempts = 0;
   let nextId = 1;
-  while (nodes.length < targetCount && attempts < 400) {
+  while (occupied.size < targetCells && attempts < 500) {
     attempts++;
     const r = Math.floor(rng() * gridSize);
     const c = Math.floor(rng() * gridSize);
     if (occupied.has(`${r},${c}`)) continue;
 
-    // Shuffle directions
     const shuffledDirs = [...dirs].sort(() => rng() - 0.5);
-    for (const dir of shuffledDirs) {
-      if (isRayClear(r, c, dir)) {
-        occupied.add(`${r},${c}`);
-        nodes.push({
-          id: nextId++,
-          row: r,
-          col: c,
-          dir,
-          color: getPortColor(r, c, dir),
-          iceHits: 0,
-          x: 0,
-          y: 0,
-          vx: 0,
-          vy: 0,
-          state: 'idle',
-          bounceProgress: 0,
-        });
+    let chosenDir: Direction | null = null;
+    for (const d of shuffledDirs) {
+      if (isRayClear(r, c, d)) {
+        chosenDir = d;
         break;
       }
     }
+    if (!chosenDir) continue;
+
+    // Grow a winding tail from (r, c)
+    const segments: GridCell[] = [{ row: r, col: c }];
+    occupied.add(`${r},${c}`);
+    const desiredLen = 2 + Math.floor(rng() * (maxSnakeLen - 1));
+
+    let curR = r;
+    let curC = c;
+    for (let step = 1; step < desiredLen; step++) {
+      const neighbors = dirs
+        .map((d) => {
+          const { dr, dc } = dirDelta(d);
+          return { row: curR + dr, col: curC + dc };
+        })
+        .filter(
+          (pt) =>
+            pt.row >= 0 &&
+            pt.row < gridSize &&
+            pt.col >= 0 &&
+            pt.col < gridSize &&
+            !occupied.has(`${pt.row},${pt.col}`)
+        );
+
+      if (neighbors.length === 0) break;
+      const pick = neighbors[Math.floor(rng() * neighbors.length)];
+      segments.push(pick);
+      occupied.add(`${pick.row},${pick.col}`);
+      curR = pick.row;
+      curC = pick.col;
+    }
+
+    nodes.push({
+      id: nextId++,
+      row: r,
+      col: c,
+      segments,
+      dir: chosenDir,
+      color: getPortColor(r, c, chosenDir),
+      iceHits: 0,
+      offsetX: 0,
+      offsetY: 0,
+      vx: 0,
+      vy: 0,
+      state: 'idle',
+      bounceProgress: 0,
+    });
   }
 
   // Add Ice/Locked nodes from Level 6+

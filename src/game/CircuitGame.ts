@@ -173,7 +173,8 @@ export class CircuitGame {
       for (const node of this.levelData.nodes) {
         if (node.state === 'idle' && node.iceHits > 0) {
           node.iceHits = 0;
-          this.spawnBurst(node.x, node.y, '#bae6fd', 8);
+          const pos = this.getHeadCenter(node);
+          this.spawnBurst(pos.x, pos.y, '#bae6fd', 8);
         }
       }
       // Clear up to continueEaseClearCount idle nodes
@@ -181,7 +182,8 @@ export class CircuitGame {
       const toClear = idleNodes.slice(0, GAME_CONFIG.continueEaseClearCount);
       for (const node of toClear) {
         node.state = 'cleared';
-        this.spawnBurst(node.x, node.y, skin.colors[node.color].glow, 14);
+        const pos = this.getHeadCenter(node);
+        this.spawnBurst(pos.x, pos.y, skin.colors[node.color].glow, 14);
       }
     }
 
@@ -209,10 +211,26 @@ export class CircuitGame {
   private syncNodePositions(): void {
     for (const node of this.levelData.nodes) {
       if (node.state === 'idle') {
-        node.x = this.boardX + (node.col + 0.5) * this.cellSize;
-        node.y = this.boardY + (node.row + 0.5) * this.cellSize;
+        node.offsetX = 0;
+        node.offsetY = 0;
       }
     }
+  }
+
+  private getHeadCenter(node: EnergyNode): { x: number; y: number } {
+    return {
+      x: this.boardX + (node.col + 0.5) * this.cellSize + node.offsetX,
+      y: this.boardY + (node.row + 0.5) * this.cellSize + node.offsetY,
+    };
+  }
+
+  private getNodeAtCell(row: number, col: number, ignoreId?: number): EnergyNode | undefined {
+    return this.levelData.nodes.find(
+      (n) =>
+        n.state === 'idle' &&
+        n.id !== ignoreId &&
+        n.segments.some((s) => s.row === row && s.col === col)
+    );
   }
 
   private emitHud(): void {
@@ -247,14 +265,15 @@ export class CircuitGame {
       return;
     }
 
-    const node = this.levelData.nodes.find((n) => n.state === 'idle' && n.row === row && n.col === col);
+    const node = this.getNodeAtCell(row, col);
     if (!node) return;
 
     // Handle Booster targeting
     if (this.activeBooster === 'emp') {
       if (monetization.consumeBooster('emp')) {
         node.state = 'cleared';
-        this.spawnBurst(node.x, node.y, this.getSkin().colors[node.color].glow, 18);
+        const pos = this.getHeadCenter(node);
+        this.spawnBurst(pos.x, pos.y, this.getSkin().colors[node.color].glow, 18);
         sound.playClear(3);
         this.activeBooster = null;
         this.onNodeCleared(node);
@@ -292,11 +311,13 @@ export class CircuitGame {
     const { dr, dc } = dirDelta(node.dir);
     let cr = node.row + dr;
     let cc = node.col + dc;
+    let dist = 0;
     let blocker: EnergyNode | undefined;
 
     while (cr >= 0 && cr < this.levelData.gridSize && cc >= 0 && cc < this.levelData.gridSize) {
-      blocker = this.levelData.nodes.find((n) => n.state === 'idle' && n.row === cr && n.col === cc);
+      blocker = this.getNodeAtCell(cr, cc, node.id);
       if (blocker) break;
+      dist++;
       cr += dr;
       cc += dc;
     }
@@ -305,8 +326,7 @@ export class CircuitGame {
       // Collision!
       node.state = 'bouncing';
       node.bounceProgress = 0;
-      node.hitRow = blocker.row - dr * 0.35;
-      node.hitCol = blocker.col - dc * 0.35;
+      node.hitDistCells = Math.max(0.35, dist + 0.35);
       this.hitStopUntil = performance.now() + GAME_CONFIG.hitStopMs;
       this.shakeUntil = performance.now() + GAME_CONFIG.screenShakeMs;
       sound.playImpact();
@@ -339,10 +359,11 @@ export class CircuitGame {
     this.lastClearTime = now;
     this.overclock = this.streak >= GAME_CONFIG.overclockThreshold;
 
+    const headPos = this.getHeadCenter(node);
     const popupText = this.overclock ? `⚡ x2 COMBO!` : this.streak >= 2 ? `NICE x${this.streak}!` : `+${10 * this.streak}`;
     this.popups.push({
-      x: Math.min(this.boardX + this.boardSize - 30, Math.max(this.boardX + 30, node.x)),
-      y: Math.min(this.boardY + this.boardSize - 20, Math.max(this.boardY + 20, node.y)),
+      x: Math.min(this.boardX + this.boardSize - 30, Math.max(this.boardX + 30, headPos.x)),
+      y: Math.min(this.boardY + this.boardSize - 20, Math.max(this.boardY + 20, headPos.y)),
       text: popupText,
       color: this.overclock ? '#fcd34d' : '#38bdf8',
       life: 0,
@@ -362,7 +383,8 @@ export class CircuitGame {
         if (dist === 1 || !hasAdjacentIdle) {
           other.iceHits = !hasAdjacentIdle ? 0 : Math.max(0, other.iceHits - 1);
           sound.playIceCrack();
-          this.spawnBurst(other.x, other.y, '#bae6fd', 10);
+          const otherPos = this.getHeadCenter(other);
+          this.spawnBurst(otherPos.x, otherPos.y, '#bae6fd', 10);
         }
       }
     }
@@ -436,24 +458,25 @@ export class CircuitGame {
     // Update launching / bouncing nodes
     for (const node of this.levelData.nodes) {
       if (node.state === 'launching') {
-        node.x += node.vx * dt;
-        node.y += node.vy * dt;
+        node.offsetX += node.vx * dt;
+        node.offsetY += node.vy * dt;
+        const headPos = this.getHeadCenter(node);
         this.trails.push({
-          x: node.x,
-          y: node.y,
+          x: headPos.x,
+          y: headPos.y,
           alpha: 0.85,
           color: skin.colors[node.color].glow,
         });
 
         const outOfBounds =
-          node.x < this.boardX - 10 ||
-          node.x > this.boardX + this.boardSize + 10 ||
-          node.y < this.boardY - 10 ||
-          node.y > this.boardY + this.boardSize + 10;
+          headPos.x < this.boardX - 18 ||
+          headPos.x > this.boardX + this.boardSize + 18 ||
+          headPos.y < this.boardY - 18 ||
+          headPos.y > this.boardY + this.boardSize + 18;
 
         if (outOfBounds) {
           node.state = 'cleared';
-          this.spawnBurst(node.x, node.y, skin.colors[node.color].glow, 16);
+          this.spawnBurst(headPos.x, headPos.y, skin.colors[node.color].glow, 16);
           sound.playClear(this.streak + 1);
 
           // Pulse matching Exit Port
@@ -467,16 +490,14 @@ export class CircuitGame {
         if (node.bounceProgress >= 1) {
           node.state = 'idle';
           node.bounceProgress = 0;
-          node.x = this.boardX + (node.col + 0.5) * this.cellSize;
-          node.y = this.boardY + (node.row + 0.5) * this.cellSize;
+          node.offsetX = 0;
+          node.offsetY = 0;
         } else {
           const t = Math.sin(node.bounceProgress * Math.PI);
-          const startX = this.boardX + (node.col + 0.5) * this.cellSize;
-          const startY = this.boardY + (node.row + 0.5) * this.cellSize;
-          const hitX = this.boardX + ((node.hitCol ?? node.col) + 0.5) * this.cellSize;
-          const hitY = this.boardY + ((node.hitRow ?? node.row) + 0.5) * this.cellSize;
-          node.x = startX + (hitX - startX) * t;
-          node.y = startY + (hitY - startY) * t;
+          const { dr, dc } = dirDelta(node.dir);
+          const distPx = (node.hitDistCells ?? 0.35) * this.cellSize;
+          node.offsetX = dc * distPx * t;
+          node.offsetY = dr * distPx * t;
         }
       }
     }
@@ -640,10 +661,11 @@ export class CircuitGame {
       const hintNode = this.findHintNode();
       if (hintNode) {
         const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
+        const headPos = this.getHeadCenter(hintNode);
         ctx.strokeStyle = `rgba(255, 255, 255, ${0.4 + pulse * 0.6})`;
         ctx.lineWidth = 3;
         const s = this.cellSize * (0.86 + pulse * 0.08);
-        this.roundRect(ctx, hintNode.x - s / 2, hintNode.y - s / 2, s, s, 12);
+        this.roundRect(ctx, headPos.x - s / 2, headPos.y - s / 2, s, s, 12);
         ctx.stroke();
       }
     }
@@ -663,60 +685,74 @@ export class CircuitGame {
 
   private drawNode(ctx: CanvasRenderingContext2D, node: EnergyNode, skin: SkinTheme): void {
     const colInfo = skin.colors[node.color as NodeColor];
-    const size = this.cellSize * 0.78;
-    const half = size / 2;
+    const headPos = this.getHeadCenter(node);
 
     ctx.save();
-    ctx.translate(node.x, node.y);
 
-    // Node body with glossy neon bevel
-    ctx.fillStyle = colInfo.fill;
-    ctx.shadowColor = colInfo.glow;
-    ctx.shadowBlur = 14;
-    this.roundRect(ctx, -half, -half, size, size, 11);
-    ctx.fill();
-    ctx.shadowBlur = 0;
+    // Draw winding neon circuit ribbon from tail to head
+    const pts = [...node.segments].reverse().map((s) => ({
+      x: this.boardX + (s.col + 0.5) * this.cellSize + node.offsetX,
+      y: this.boardY + (s.row + 0.5) * this.cellSize + node.offsetY,
+    }));
 
-    // Top glossy highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
-    this.roundRect(ctx, -half + 2, -half + 2, size - 4, size * 0.38, 8);
-    ctx.fill();
+    if (pts.length > 0) {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
 
-    // Crisp directional arrow
+      // Outer neon glow ribbon
+      ctx.strokeStyle = colInfo.fill;
+      ctx.shadowColor = colInfo.glow;
+      ctx.shadowBlur = 12;
+      ctx.lineWidth = this.cellSize * 0.42;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Inner bright circuit core
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = this.cellSize * 0.13;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].y);
+      }
+      ctx.stroke();
+    }
+
+    // Crisp directional arrowhead at head
+    ctx.translate(headPos.x, headPos.y);
     ctx.fillStyle = colInfo.arrow;
     ctx.save();
     if (node.dir === 'RIGHT') ctx.rotate(Math.PI / 2);
     else if (node.dir === 'DOWN') ctx.rotate(Math.PI);
     else if (node.dir === 'LEFT') ctx.rotate(-Math.PI / 2);
 
-    const a = size * 0.24;
+    const a = this.cellSize * 0.24;
     ctx.beginPath();
     ctx.moveTo(0, -a);
-    ctx.lineTo(a * 0.85, a * 0.65);
-    ctx.lineTo(0, a * 0.25);
-    ctx.lineTo(-a * 0.85, a * 0.65);
+    ctx.lineTo(a * 0.85, a * 0.6);
+    ctx.lineTo(0, a * 0.22);
+    ctx.lineTo(-a * 0.85, a * 0.6);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
 
-    // Ice / Lock overlay (badge in top-right corner so arrow stays visible)
+    // Ice / Lock overlay (badge in top-right corner of head)
     if (node.iceHits > 0) {
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.28)';
-      ctx.strokeStyle = '#e0f2fe';
-      ctx.lineWidth = 2.5;
-      this.roundRect(ctx, -half, -half, size, size, 10);
-      ctx.fill();
-      ctx.stroke();
-
+      const half = this.cellSize * 0.38;
       ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(half - 8, -half + 8, 9, 0, Math.PI * 2);
+      ctx.arc(half - 4, -half + 4, 9, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#e0f2fe';
-      ctx.font = `bold ${Math.max(10, Math.floor(size * 0.24))}px sans-serif`;
+      ctx.font = `bold ${Math.max(10, Math.floor(this.cellSize * 0.22))}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`❄${node.iceHits}`, half - 8, -half + 8);
+      ctx.fillText(`❄${node.iceHits}`, half - 4, -half + 4);
     }
 
     ctx.restore();
@@ -730,7 +766,7 @@ export class CircuitGame {
       let cc = node.col + dc;
       let blocked = false;
       while (cr >= 0 && cr < this.levelData.gridSize && cc >= 0 && cc < this.levelData.gridSize) {
-        if (this.levelData.nodes.some((n) => n.state === 'idle' && n.row === cr && n.col === cc)) {
+        if (this.getNodeAtCell(cr, cc, node.id)) {
           blocked = true;
           break;
         }
