@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Circuit Escape</string>
-    <string name="title_activity_main">Circuit Escape</string>
+    <string name="app_name">Arrow Puzzle</string>
+    <string name="title_activity_main">Arrow Puzzle</string>
     <string name="package_name">com.sbmp.circuitescape</string>
     <string name="custom_url_scheme">com.sbmp.circuitescape</string>
 </resources>

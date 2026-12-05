@@ -64,8 +64,8 @@ app.innerHTML = `
     <div id="modal-root"></div>
     <div id="debug-root"></div>
     <div class="splash-screen" id="splash-screen">
-      <img class="splash-logo" src="./app-icon.jpg" alt="Circuit Escape" />
-      <div class="splash-title">Circuit Escape</div>
+      <img class="splash-logo" src="./app-icon.jpg" alt="Arrow Puzzle" />
+      <div class="splash-title">Arrow Puzzle</div>
       <div class="splash-sub" id="splash-level-text">Level 1</div>
     </div>
   </div>
