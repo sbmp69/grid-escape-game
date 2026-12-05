@@ -223,36 +223,13 @@ function showVictoryModal(
 
   document.getElementById('btn-next-level')!.addEventListener('click', () => {
     monetization.setLevelProgress(nextLevel);
-    if (completedLevel % 10 === 0) {
-      showMilestoneChestModal(completedLevel);
-    } else if (monetization.shouldShowStarterPack(completedLevel)) {
+    if (monetization.shouldShowStarterPack(completedLevel)) {
       monetization.markStarterPackShown();
       showStarterPackModal();
     } else {
       startCurrentLevel();
     }
   });
-}
-
-function showMilestoneChestModal(level: number) {
-  const bonusGems = 50;
-  const bonusCoins = 200;
-  monetization.addCurrency(bonusCoins, bonusGems);
-  monetization.grantFreeBooster('emp');
-  modalRoot.innerHTML = `
-    <div class="modal-backdrop">
-      <div class="modal-card">
-        <div style="font-size:36px;">🧰</div>
-        <h2>Circuit Vault Unlocked!</h2>
-        <p>Milestone Level ${level} Bonus</p>
-        <div class="pill" style="justify-content:center; padding:10px;">
-          +${bonusCoins} 🪙 &nbsp; +${bonusGems} 💎 &nbsp; +1 💥 EMP
-        </div>
-        <button class="btn" id="btn-chest-ok">Awesome! →</button>
-      </div>
-    </div>
-  `;
-  document.getElementById('btn-chest-ok')!.addEventListener('click', () => startCurrentLevel());
 }
 
 function showDailyRewardModal() {
