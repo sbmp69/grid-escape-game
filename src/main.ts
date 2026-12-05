@@ -224,7 +224,6 @@ function showVictoryModal(
       showStarterPackModal();
     } else {
       startCurrentLevel();
-notifications.initDailyReminders();
     }
   });
 }
@@ -290,20 +289,6 @@ function showNearMissModal(clearedPct: number) {
   document.getElementById('btn-near-miss-retry')!.addEventListener('click', () => {
     monetization.recordFail();
     startCurrentLevel();
-notifications.initDailyReminders();
-
-const splash = document.getElementById('splash-screen');
-if (splash) {
-  setTimeout(() => {
-    splash.classList.add('hide');
-    setTimeout(() => {
-      splash.remove();
-      if (monetization.canClaimDailyReward()) {
-        showDailyRewardModal();
-      }
-    }, 480);
-  }, 1800);
-}
   });
 }
 
@@ -372,20 +357,6 @@ function showStarterPackModal() {
   document.getElementById('btn-buy-starter')!.addEventListener('click', () => {
     monetization.purchaseIap('starter_pack');
     startCurrentLevel();
-notifications.initDailyReminders();
-
-const splash = document.getElementById('splash-screen');
-if (splash) {
-  setTimeout(() => {
-    splash.classList.add('hide');
-    setTimeout(() => {
-      splash.remove();
-      if (monetization.canClaimDailyReward()) {
-        showDailyRewardModal();
-      }
-    }, 480);
-  }, 1800);
-}
   });
   document.getElementById('btn-skip-starter')!.addEventListener('click', () => startCurrentLevel());
 }
@@ -469,38 +440,10 @@ if (monetization.isDebugMode) {
     const next = Math.min(GAME_CONFIG.totalLevels, monetization.getState().currentLevel + 1);
     monetization.setLevelProgress(next);
     startCurrentLevel();
-notifications.initDailyReminders();
-
-const splash = document.getElementById('splash-screen');
-if (splash) {
-  setTimeout(() => {
-    splash.classList.add('hide');
-    setTimeout(() => {
-      splash.remove();
-      if (monetization.canClaimDailyReward()) {
-        showDailyRewardModal();
-      }
-    }, 480);
-  }, 1800);
-}
   });
   document.getElementById('dbg-reset')!.addEventListener('click', () => {
     monetization.resetSave();
     startCurrentLevel();
-notifications.initDailyReminders();
-
-const splash = document.getElementById('splash-screen');
-if (splash) {
-  setTimeout(() => {
-    splash.classList.add('hide');
-    setTimeout(() => {
-      splash.remove();
-      if (monetization.canClaimDailyReward()) {
-        showDailyRewardModal();
-      }
-    }, 480);
-  }, 1800);
-}
   });
 }
 
