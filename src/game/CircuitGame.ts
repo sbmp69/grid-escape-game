@@ -120,7 +120,8 @@ export class CircuitGame {
   public startLevel(level: number): void {
     this.levelData = generateLevel(level);
     this.shields = GAME_CONFIG.maxShields;
-    this.movesLeft = this.levelData.nodes.length + Math.max(6, Math.floor(this.levelData.gridSize * 1.4));
+    const spareMoves = level <= 2 ? 4 : this.levelData.isBoss ? 1 : 2;
+    this.movesLeft = this.levelData.nodes.length + spareMoves;
     this.streak = 0;
     this.lastInputTime = performance.now();
     this.overclock = false;
@@ -503,8 +504,8 @@ export class CircuitGame {
       this.drawArrowPath(ctx, node, isLight, now);
     }
 
-    // 4-second Idle Hint Shimmer on a valid clearable arrow
-    if (!this.isEnded && now - this.lastInputTime >= 4000) {
+    // 4-second Idle Hint Shimmer (tutorial Levels 1-2 only; L3+ requires thinking or Boosters)
+    if (!this.isEnded && this.levelData.level <= 2 && now - this.lastInputTime >= 4000) {
       const hintNode = this.findHintNode();
       if (hintNode) {
         const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);

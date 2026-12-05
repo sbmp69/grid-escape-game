@@ -81,13 +81,13 @@ export function dirDelta(dir: Direction): { dr: number; dc: number } {
 
 export function generateLevel(level: number): LevelData {
   const isBoss = level % 5 === 0;
-  // Scale smoothly from 3x3 (L1-2) -> 5x5 (L3-4) -> 7x7 (L5-10) -> 9x9 -> 11x11 -> 13x13
+  // Aggressive grid scaling so players hit real brain-teasing density fast
   const gridSize =
-    level <= 2 ? 3 :
-    level <= 4 ? 5 :
-    level <= 8 ? 7 :
-    level <= 20 ? 9 :
-    level <= 60 ? 11 : 13;
+    level <= 2 ? 4 :
+    level <= 4 ? 6 :
+    level <= 9 ? 8 :
+    level <= 19 ? 10 :
+    level <= 45 ? 12 : 14;
 
   const allColors: NodeColor[] = ['cyan', 'magenta', 'amber', 'emerald'];
   const rng = createRng(level * 9973 + 1337);
@@ -121,19 +121,28 @@ export function generateLevel(level: number): LevelData {
     return true;
   };
 
-  const maxSnakeLen = level <= 2 ? 3 : level <= 5 ? 6 : level <= 15 ? 9 : 12;
+  const maxSnakeLen = level <= 2 ? 3 : level <= 4 ? 6 : level <= 10 ? 9 : 13;
   const minSnakeLen = level <= 2 ? 2 : 3;
+
+  // Track cells lying on already-placed nodes' exit rays so new tails actively block them!
+  const existingExitRays = new Set<string>();
 
   let nextId = 1;
   // Multiple dense passes so almost every cell on the board is packed with interlocking arrows
-  for (let pass = 0; pass < 4; pass++) {
+  for (let pass = 0; pass < 5; pass++) {
     const allCells: GridCell[] = [];
     for (let r = 0; r < gridSize; r++) {
       for (let c = 0; c < gridSize; c++) {
         if (!occupied.has(`${r},${c}`)) allCells.push({ row: r, col: c });
       }
     }
-    allCells.sort(() => rng() - 0.5);
+    // Prefer placing heads on cells that block existing rays for deeper dependency chains
+    allCells.sort((a, b) => {
+      const aBlock = existingExitRays.has(`${a.row},${a.col}`) ? 1 : 0;
+      const bBlock = existingExitRays.has(`${b.row},${b.col}`) ? 1 : 0;
+      if (aBlock !== bBlock && rng() < 0.75) return bBlock - aBlock;
+      return rng() - 0.5;
+    });
 
     for (const cell of allCells) {
       if (occupied.has(`${cell.row},${cell.col}`)) continue;
@@ -194,11 +203,14 @@ export function generateLevel(level: number): LevelData {
 
         if (candidates.length === 0) break;
 
-        // Slightly favor turns (65%) to create maze-like interlocking bends
+        // Strongly favor cells that block earlier arrows' exit rays + turns for dense maze tangles
         candidates.sort((a, b) => {
+          const aBlocks = existingExitRays.has(`${a.row},${a.col}`) ? 2 : 0;
+          const bBlocks = existingExitRays.has(`${b.row},${b.col}`) ? 2 : 0;
           const aTurn = prevDir && a.d !== prevDir ? 1 : 0;
           const bTurn = prevDir && b.d !== prevDir ? 1 : 0;
-          if (aTurn !== bTurn && rng() < 0.65) return bTurn - aTurn;
+          const scoreDiff = (bBlocks + bTurn) - (aBlocks + aTurn);
+          if (scoreDiff !== 0 && rng() < 0.8) return scoreDiff;
           return rng() - 0.5;
         });
 
@@ -214,6 +226,10 @@ export function generateLevel(level: number): LevelData {
       if (segments.length < 2) {
         occupied.delete(`${cell.row},${cell.col}`);
         continue;
+      }
+
+      for (const rayKey of forbiddenRay) {
+        existingExitRays.add(rayKey);
       }
 
       nodes.push({

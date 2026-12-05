@@ -28,12 +28,12 @@ const STORAGE_KEY = 'circuit_escape_save_v1';
 const DEFAULT_STATE: PlayerSaveState = {
   currentLevel: 1,
   highestLevel: 1,
-  coins: 100,
-  gems: 60,
+  coins: 50,
+  gems: 20,
   boosters: {
-    emp: 2,
-    rotate: 2,
-    shield: 1,
+    emp: 1,
+    rotate: 1,
+    shield: 0,
   },
   removeAds: false,
   starterPackPurchased: false,
