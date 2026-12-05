@@ -31,9 +31,9 @@ export const GAME_CONFIG = {
   starterPackTriggerLevel: 5,
 
   economy: {
-    baseLevelCoins: 40,
-    coinsPerLevelStep: 8,
-    bossLevelBonusCoins: 100,
+    baseLevelCoins: 10,
+    coinsPerLevelStep: 0,
+    bossLevelBonusCoins: 0,
     baseLevelGems: 0,
     bossLevelBonusGems: 0,
     boosters: {
@@ -69,7 +69,7 @@ export const GAME_CONFIG = {
       id: 'volt_matrix',
       name: 'Volt Matrix',
       costType: 'coins',
-      cost: 250,
+      cost: 400,
       boardBg: '#091510',
       gridLine: '#123124',
       cellBg: '#0c1f17',
@@ -96,4 +96,12 @@ export const GAME_CONFIG = {
       },
     },
   ] as SkinTheme[],
+
+  arrowColors: [
+    { id: 'midnight', name: 'Midnight Ink', hex: '#111827', cost: 0 },
+    { id: 'royal', name: 'Royal Blue', hex: '#2563eb', cost: 350 },
+    { id: 'crimson', name: 'Crimson', hex: '#dc2626', cost: 450 },
+    { id: 'emerald', name: 'Emerald', hex: '#059669', cost: 600 },
+    { id: 'gold', name: 'Cyber Gold', hex: '#d97706', cost: 800 },
+  ],
 } as const;

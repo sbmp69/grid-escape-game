@@ -667,7 +667,9 @@ export class CircuitGame {
     const pts = this.getSlitheredPoints(node);
     if (pts.length === 0) return;
 
-    let strokeColor = isLight ? '#111827' : '#e2e8f0';
+    const activeArrowId = monetization.getState().activeArrowColor;
+    const arrowHex = GAME_CONFIG.arrowColors.find((c) => c.id === activeArrowId)?.hex ?? '#111827';
+    let strokeColor = isLight ? arrowHex : '#e2e8f0';
     if (node.state === 'launching') {
       strokeColor = '#3b5bdb';
     } else if (node.failedWarning || node.state === 'bouncing') {

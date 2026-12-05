@@ -77,6 +77,7 @@ const modalRoot = document.getElementById('modal-root')!;
 const debugRoot = document.getElementById('debug-root')!;
 
 let freeBoosterUsedThisLevel = false;
+let samePhaseUsedThisLevel = false;
 
 const game = new CircuitGame(canvas, {
   onHudUpdate(info) {
@@ -143,6 +144,7 @@ syncCurrencyHud();
 
 function startCurrentLevel() {
   freeBoosterUsedThisLevel = false;
+  samePhaseUsedThisLevel = false;
   modalRoot.innerHTML = '';
   const lvl = monetization.getState().currentLevel;
   const tip = document.getElementById('tutorial-tip');
@@ -282,40 +284,57 @@ function showOutOfShieldsModal() {
 
   const renderModal = () => {
     const hasGems = monetization.getState().gems >= gemCost;
+    const canSamePhase = !samePhaseUsedThisLevel;
     modalRoot.innerHTML = `
       <div class="modal-backdrop">
         <div class="modal-card">
-          <h2>Out of Shields!</h2>
-          <p>Continue from the same board phase or retry from the first move.</p>
-          <button class="btn" id="btn-pay-continue" ${hasGems ? '' : 'style="opacity:0.6"'}>
-            💎 Pay ${gemCost} — Continue + Easier
-          </button>
-          <button class="btn amber" id="btn-ad-continue">
-            📺 Watch Ad (${adsWatched}/${adsRequired}) — Same Phase
-          </button>
+          <h2>Out of Hearts!</h2>
+          <p>${canSamePhase ? 'You have 1 chance to continue from this exact board, or skip/retry.' : 'Same-phase continue already used on this level.'}</p>
+          ${canSamePhase ? `
+            <button class="btn" id="btn-pay-continue" ${hasGems ? '' : 'style="opacity:0.6"'}>
+              💎 Pay ${gemCost} — Continue + Easier
+            </button>
+            <button class="btn amber" id="btn-ad-continue">
+              📺 Watch Ad (${adsWatched}/${adsRequired}) — Same Phase
+            </button>
+          ` : ''}
+          <button class="btn amber" id="btn-skip-level-ad">⏭️ Skip Level (Watch Ad)</button>
           <button class="btn secondary" id="btn-retry-level">↻ Retry From First Move</button>
         </div>
       </div>
     `;
 
-    document.getElementById('btn-pay-continue')!.addEventListener('click', () => {
-      if (monetization.spendGems(gemCost)) {
-        modalRoot.innerHTML = '';
-        game.continueFromSamePhase(true);
-      } else {
-        openShopModal();
-      }
-    });
-
-    document.getElementById('btn-ad-continue')!.addEventListener('click', () => {
-      monetization.simulateRewardedAd(() => {
-        adsWatched += 1;
-        if (adsWatched >= adsRequired) {
+    if (canSamePhase) {
+      document.getElementById('btn-pay-continue')!.addEventListener('click', () => {
+        if (monetization.spendGems(gemCost)) {
+          samePhaseUsedThisLevel = true;
           modalRoot.innerHTML = '';
-          game.continueFromSamePhase(false);
+          game.continueFromSamePhase(true);
         } else {
-          renderModal();
+          openShopModal();
         }
+      });
+
+      document.getElementById('btn-ad-continue')!.addEventListener('click', () => {
+        monetization.simulateRewardedAd(() => {
+          adsWatched += 1;
+          if (adsWatched >= adsRequired) {
+            samePhaseUsedThisLevel = true;
+            modalRoot.innerHTML = '';
+            game.continueFromSamePhase(false);
+          } else {
+            renderModal();
+          }
+        });
+      });
+    }
+
+    document.getElementById('btn-skip-level-ad')!.addEventListener('click', () => {
+      monetization.simulateRewardedAd(() => {
+        const cur = monetization.getState().currentLevel;
+        const next = cur < GAME_CONFIG.totalLevels ? cur + 1 : 1;
+        monetization.setLevelProgress(next);
+        startCurrentLevel();
       });
     });
 
@@ -348,12 +367,19 @@ function openShopModal() {
   const s = monetization.getState();
   const skus = Object.values(GAME_CONFIG.economy.iapSkus);
   const skins = GAME_CONFIG.skins;
+  const arrowColors = GAME_CONFIG.arrowColors;
 
   modalRoot.innerHTML = `
     <div class="modal-backdrop">
       <div class="modal-card">
-        <h2>🛒 Shop & Skins</h2>
-        <div style="text-align:left; font-size:12px; font-weight:800; color:var(--cyan)">IAP STORE</div>
+        <h2>🛒 Shop & Themes</h2>
+        <div style="text-align:left; font-size:12px; font-weight:800; color:var(--amber)">FREE REWARDS (WATCH AD)</div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <button class="btn amber" style="padding:8px; font-size:12px;" id="btn-ad-coins">📺 +30 🪙</button>
+          <button class="btn amber" style="padding:8px; font-size:12px;" id="btn-ad-gems">📺 +5 💎</button>
+        </div>
+
+        <div style="text-align:left; font-size:12px; font-weight:800; color:var(--royal); margin-top:4px;">IAP STORE</div>
         ${skus
           .map(
             (sku) => `
@@ -367,7 +393,27 @@ function openShopModal() {
           )
           .join('')}
 
-        <div style="text-align:left; font-size:12px; font-weight:800; color:var(--magenta); margin-top:6px;">BOARD SKINS</div>
+        <div style="text-align:left; font-size:12px; font-weight:800; color:var(--royal); margin-top:6px;">ARROW COLORS</div>
+        ${arrowColors
+          .map((ac) => {
+            const owned = s.unlockedArrowColors.includes(ac.id);
+            const active = s.activeArrowColor === ac.id;
+            const label = active ? 'Equipped' : owned ? 'Equip' : `${ac.cost} 🪙`;
+            return `
+            <div class="shop-item">
+              <div class="shop-item-info">
+                <span class="shop-item-title" style="display:flex; align-items:center; gap:6px;">
+                  <span style="width:12px; height:12px; border-radius:50%; background:${ac.hex}; display:inline-block;"></span>
+                  ${ac.name}
+                </span>
+                <span class="shop-item-desc">${owned ? 'Unlocked' : 'Locked'}</span>
+              </div>
+              <button class="btn secondary" style="padding:6px 10px; font-size:12px;" data-arrow="${ac.id}">${label}</button>
+            </div>`;
+          })
+          .join('')}
+
+        <div style="text-align:left; font-size:12px; font-weight:800; color:var(--magenta); margin-top:6px;">BOARD THEMES</div>
         ${skins
           .map((skin) => {
             const owned = s.unlockedSkins.includes(skin.id);
@@ -389,9 +435,30 @@ function openShopModal() {
     </div>
   `;
 
+  document.getElementById('btn-ad-coins')!.addEventListener('click', () => {
+    monetization.simulateRewardedAd(() => {
+      monetization.addCurrency(30, 0);
+      openShopModal();
+    });
+  });
+
+  document.getElementById('btn-ad-gems')!.addEventListener('click', () => {
+    monetization.simulateRewardedAd(() => {
+      monetization.addCurrency(0, 5);
+      openShopModal();
+    });
+  });
+
   modalRoot.querySelectorAll<HTMLButtonElement>('[data-iap]').forEach((btn) => {
     btn.addEventListener('click', () => {
       monetization.purchaseIap(btn.dataset.iap as IapSkuId);
+      openShopModal();
+    });
+  });
+
+  modalRoot.querySelectorAll<HTMLButtonElement>('[data-arrow]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      monetization.unlockOrSelectArrowColor(btn.dataset.arrow!);
       openShopModal();
     });
   });

@@ -15,6 +15,8 @@ export interface PlayerSaveState {
   levelsCompletedSinceInterstitial: number;
   unlockedSkins: string[];
   activeSkin: string;
+  unlockedArrowColors: string[];
+  activeArrowColor: string;
   winStreak: number;
   lives: number;
   nextLifeAt: number; // timestamp ms
@@ -42,6 +44,8 @@ const DEFAULT_STATE: PlayerSaveState = {
   levelsCompletedSinceInterstitial: 0,
   unlockedSkins: ['cyber_slate'],
   activeSkin: 'cyber_slate',
+  unlockedArrowColors: ['midnight'],
+  activeArrowColor: 'midnight',
   winStreak: 0,
   lives: 5,
   nextLifeAt: 0,
@@ -205,6 +209,24 @@ class MonetizationService {
     return { success: true, message: `Unlocked & equipped ${skin.name}!` };
   }
 
+  public unlockOrSelectArrowColor(colorId: string): { success: boolean; message: string } {
+    const item = GAME_CONFIG.arrowColors.find((c) => c.id === colorId);
+    if (!item) return { success: false, message: 'Color not found' };
+
+    if (this.state.unlockedArrowColors.includes(colorId)) {
+      this.state.activeArrowColor = colorId;
+      this.save();
+      return { success: true, message: `Equipped ${item.name}` };
+    }
+
+    if (this.state.coins < item.cost) return { success: false, message: 'Not enough Coins' };
+    this.state.coins -= item.cost;
+    this.state.unlockedArrowColors.push(colorId);
+    this.state.activeArrowColor = colorId;
+    this.save();
+    return { success: true, message: `Unlocked & equipped ${item.name}!` };
+  }
+
   public recordLevelCompletedForInterstitial(): boolean {
     if (this.state.removeAds) return false;
     this.state.levelsCompletedSinceInterstitial += 1;
@@ -247,7 +269,7 @@ class MonetizationService {
     const isConsecutive = this.state.lastDailyClaimDate === yesterday;
     const nextDay = isConsecutive ? (this.state.dailyStreakDay % 7) + 1 : 1;
 
-    const coins = 30 * nextDay;
+    const coins = 10;
     const gems = !this.state.hasClaimedFirstDaily ? 10 : 2;
 
     this.state.hasClaimedFirstDaily = true;
