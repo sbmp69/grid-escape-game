@@ -8,34 +8,40 @@ const app = document.getElementById('app')!;
 app.innerHTML = `
   <div class="phone-shell">
     <div class="top-bar">
-      <div class="level-badge">
-        <span class="level-title" id="hud-level">Level 1</span>
-        <span class="boss-tag" id="hud-boss" style="display:none">⚡ Boss Level</span>
+      <div class="circle-actions">
+        <button class="icon-circle-btn" id="nav-restart" title="Restart">↻</button>
+        <button class="icon-circle-btn" id="nav-mute" title="Sound">🔊</button>
       </div>
+
+      <div class="hearts-center" id="hud-shields">❤️❤️❤️</div>
+
       <div class="currencies">
-        <div class="pill" id="hud-lives">❤️ 5</div>
         <div class="pill" id="hud-streak" style="display:none; color:var(--amber)">🔥 0</div>
         <div class="pill">🪙 <span id="hud-coins">0</span></div>
         <div class="pill">💎 <span id="hud-gems">0</span></div>
       </div>
     </div>
 
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+
     <div class="status-row">
-      <div class="shields" id="hud-shields">🛡️🛡️🛡️</div>
-      <div class="overclock-badge" id="hud-overclock">⚡ OVERCLOCK 2x</div>
-      <div class="moves-pill" id="hud-moves">20 moves</div>
+      <span id="hud-level" style="color:var(--text);">Level 1</span>
+      <div class="overclock-badge" id="hud-overclock">⚡ 2x COMBO</div>
+      <div class="moves-pill" id="hud-moves">14 moves</div>
     </div>
 
     <div class="canvas-wrap">
-      <div id="tutorial-tip" style="display:none; position:absolute; top:6px; left:50%; transform:translateX(-50%); background:rgba(6,182,212,0.18); border:1px solid var(--cyan); color:#ecfeff; padding:5px 12px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap; z-index:5;">
-        💡 Tap a block to launch it to the matching exit!
+      <div id="tutorial-tip" style="display:none; position:absolute; top:8px; left:50%; transform:translateX(-50%); background:#eef2ff; border:1px solid #c7d2fe; color:#1e293b; padding:5px 12px; border-radius:999px; font-size:11px; font-weight:700; white-space:nowrap; z-index:5;">
+        💡 Tap an arrow whose path is clear!
       </div>
       <canvas id="game-canvas"></canvas>
     </div>
 
     <div class="booster-bar">
       <button class="booster-btn" id="btn-emp">
-        <span>💥 EMP</span>
+        <span>💥 Remove</span>
         <span class="booster-count" id="count-emp">2</span>
       </button>
       <button class="booster-btn" id="btn-rotate">
@@ -43,15 +49,15 @@ app.innerHTML = `
         <span class="booster-count" id="count-rotate">2</span>
       </button>
       <button class="booster-btn" id="btn-shield">
-        <span>🛡️ +Shield</span>
+        <span>❤️ +Heart</span>
         <span class="booster-count" id="count-shield">1</span>
       </button>
     </div>
 
     <div class="bottom-nav">
-      <button class="nav-btn primary" id="nav-restart">↻ Restart</button>
-      <button class="nav-btn" id="nav-shop">🛒 Shop & Skins</button>
-      <button class="nav-btn" id="nav-mute">🔊 Sound</button>
+      <button class="nav-btn primary" id="nav-home">🏠 Home</button>
+      <button class="nav-btn" id="nav-shop">🛒 Shop & Themes</button>
+      <button class="nav-btn" id="nav-lives">❤️ <span id="hud-lives">5</span></button>
     </div>
 
     <div id="modal-root"></div>
@@ -59,7 +65,7 @@ app.innerHTML = `
     <div class="splash-screen" id="splash-screen">
       <img class="splash-logo" src="./app-icon.jpg" alt="Circuit Escape" />
       <div class="splash-title">Circuit Escape</div>
-      <div class="splash-sub">Initializing Grid...</div>
+      <div class="splash-sub" id="splash-level-text">Level 1</div>
     </div>
   </div>
 `;
@@ -72,10 +78,13 @@ let freeBoosterUsedThisLevel = false;
 
 const game = new CircuitGame(canvas, {
   onHudUpdate(info) {
-    document.getElementById('hud-level')!.textContent = `Level ${info.level} / ${GAME_CONFIG.totalLevels}`;
-    document.getElementById('hud-boss')!.style.display = info.isBoss ? 'block' : 'none';
+    document.getElementById('hud-level')!.textContent = `Level ${info.level}${info.isBoss ? ' • Boss' : ''}`;
     document.getElementById('hud-shields')!.textContent =
-      '🛡️'.repeat(info.shields) + '🖤'.repeat(Math.max(0, GAME_CONFIG.maxShields - info.shields));
+      '❤️'.repeat(info.shields) + '🤍'.repeat(Math.max(0, GAME_CONFIG.maxShields - info.shields));
+    const pct = info.total > 0 ? Math.round(((info.total - info.remaining) / info.total) * 100) : 0;
+    const fill = document.getElementById('progress-fill');
+    if (fill) fill.style.width = `${pct}%`;
+
     const movesEl = document.getElementById('hud-moves')!;
     movesEl.textContent = `${info.movesLeft} moves`;
     movesEl.classList.toggle('low', info.movesLeft <= 3);
@@ -114,7 +123,9 @@ function syncCurrencyHud() {
   const s = monetization.getState();
   document.getElementById('hud-coins')!.textContent = String(s.coins);
   document.getElementById('hud-gems')!.textContent = String(s.gems);
-  document.getElementById('hud-lives')!.textContent = `❤️ ${s.lives}`;
+  document.getElementById('hud-lives')!.textContent = String(s.lives);
+  const splashLvl = document.getElementById('splash-level-text');
+  if (splashLvl) splashLvl.textContent = `Level ${s.currentLevel}`;
   const streakEl = document.getElementById('hud-streak')!;
   streakEl.style.display = s.winStreak > 0 ? 'flex' : 'none';
   streakEl.textContent = `🔥 ${s.winStreak}`;
@@ -156,10 +167,12 @@ function startCurrentLevel() {
 });
 
 document.getElementById('nav-restart')!.addEventListener('click', () => startCurrentLevel());
+document.getElementById('nav-home')!.addEventListener('click', () => startCurrentLevel());
 document.getElementById('nav-shop')!.addEventListener('click', () => openShopModal());
+document.getElementById('nav-lives')!.addEventListener('click', () => openShopModal());
 document.getElementById('nav-mute')!.addEventListener('click', (e) => {
   sound.muted = !sound.muted;
-  (e.currentTarget as HTMLButtonElement).textContent = sound.muted ? '🔇 Muted' : '🔊 Sound';
+  (e.currentTarget as HTMLButtonElement).textContent = sound.muted ? '🔇' : '🔊';
 });
 
 window.addEventListener('resize', () => game.resize());

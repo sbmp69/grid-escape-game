@@ -52,17 +52,17 @@ export const GAME_CONFIG = {
   skins: [
     {
       id: 'cyber_slate',
-      name: 'Cyber Slate',
+      name: 'Pure Minimal (Light)',
       costType: 'coins',
       cost: 0,
-      boardBg: '#0f172a',
-      gridLine: '#1e293b',
-      cellBg: '#131d33',
+      boardBg: '#ffffff',
+      gridLine: '#d6dcf0',
+      cellBg: '#f8fafc',
       colors: {
-        cyan: { fill: '#06b6d4', glow: '#22d3ee', arrow: '#ecfeff' },
-        magenta: { fill: '#d946ef', glow: '#f0abfc', arrow: '#fdf4ff' },
-        amber: { fill: '#f59e0b', glow: '#fcd34d', arrow: '#fffbeb' },
-        emerald: { fill: '#10b981', glow: '#6ee7b7', arrow: '#ecfdf5' },
+        cyan: { fill: '#111827', glow: '#3b5bdb', arrow: '#111827' },
+        magenta: { fill: '#111827', glow: '#3b5bdb', arrow: '#111827' },
+        amber: { fill: '#111827', glow: '#3b5bdb', arrow: '#111827' },
+        emerald: { fill: '#111827', glow: '#3b5bdb', arrow: '#111827' },
       },
     },
     {

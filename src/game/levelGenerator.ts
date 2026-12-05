@@ -13,14 +13,12 @@ export interface EnergyNode {
   dir: Direction;
   color: NodeColor;
   iceHits: number; // 0 = unlocked, 1-2 = encased in ice
+  failedWarning: boolean; // turns red after a wrong collision tap
   // Runtime animation state
-  offsetX: number;
-  offsetY: number;
-  vx: number;
-  vy: number;
-  state: 'idle' | 'launching' | 'bouncing' | 'cleared';
+  exitDistancePx: number; // how far head has slithered out along exit ray
   bounceProgress: number;
   hitDistCells?: number;
+  state: 'idle' | 'launching' | 'bouncing' | 'cleared';
 }
 
 export interface ExitPort {
@@ -83,39 +81,33 @@ export function dirDelta(dir: Direction): { dr: number; dc: number } {
 
 export function generateLevel(level: number): LevelData {
   const isBoss = level % 5 === 0;
+  // Scale smoothly from 3x3 (L1-2) -> 5x5 (L3-4) -> 7x7 (L5-10) -> 9x9 -> 11x11 -> 13x13
   const gridSize =
-    level <= 5 ? 5 :
-    level <= 20 ? 6 :
-    level <= 50 ? 7 :
-    level <= 150 ? 8 :
-    level <= 400 ? 9 : 10;
+    level <= 2 ? 3 :
+    level <= 4 ? 5 :
+    level <= 8 ? 7 :
+    level <= 20 ? 9 :
+    level <= 60 ? 11 : 13;
+
   const allColors: NodeColor[] = ['cyan', 'magenta', 'amber', 'emerald'];
-  const colorCount = isBoss || level >= 8 ? 4 : level >= 3 ? 3 : 2;
-  const activeColors = allColors.slice(0, colorCount);
-
   const rng = createRng(level * 9973 + 1337);
-
-  // Assign Exit Ports along all 4 sides
-  const ports: ExitPort[] = [];
-  const sideColorMap: Record<string, NodeColor[]> = {
-    TOP: [],
-    BOTTOM: [],
-    LEFT: [],
-    RIGHT: [],
-  };
-
-  const sides: Array<'TOP' | 'BOTTOM' | 'LEFT' | 'RIGHT'> = ['TOP', 'BOTTOM', 'LEFT', 'RIGHT'];
-  for (const side of sides) {
-    for (let i = 0; i < gridSize; i++) {
-      const color = activeColors[(i + sides.indexOf(side) + Math.floor(rng() * colorCount)) % colorCount];
-      sideColorMap[side].push(color);
-      ports.push({ side, index: i, color, pulse: 0 });
-    }
-  }
 
   const occupied = new Set<string>();
   const nodes: EnergyNode[] = [];
   const dirs: Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
+
+  const getRayCells = (r: number, c: number, dir: Direction): Set<string> => {
+    const ray = new Set<string>();
+    const { dr, dc } = dirDelta(dir);
+    let cr = r + dr;
+    let cc = c + dc;
+    while (cr >= 0 && cr < gridSize && cc >= 0 && cc < gridSize) {
+      ray.add(`${cr},${cc}`);
+      cr += dr;
+      cc += dc;
+    }
+    return ray;
+  };
 
   const isRayClear = (r: number, c: number, dir: Direction): boolean => {
     const { dr, dc } = dirDelta(dir);
@@ -129,103 +121,100 @@ export function generateLevel(level: number): LevelData {
     return true;
   };
 
-  const getPortColor = (r: number, c: number, dir: Direction): NodeColor => {
-    if (dir === 'UP') return sideColorMap.TOP[c];
-    if (dir === 'DOWN') return sideColorMap.BOTTOM[c];
-    if (dir === 'LEFT') return sideColorMap.LEFT[r];
-    return sideColorMap.RIGHT[r];
-  };
+  const maxSnakeLen = level <= 2 ? 3 : level <= 5 ? 6 : level <= 15 ? 9 : 12;
+  const minSnakeLen = level <= 2 ? 2 : 3;
 
-  const targetFillRatio = isBoss ? 0.72 : Math.min(0.7, 0.48 + level * 0.008);
-  const targetCells = Math.floor(gridSize * gridSize * targetFillRatio);
-  const maxSnakeLen = level <= 5 ? 3 : level <= 15 ? 4 : 6;
-
-  let attempts = 0;
   let nextId = 1;
-  while (occupied.size < targetCells && attempts < 500) {
-    attempts++;
-    const r = Math.floor(rng() * gridSize);
-    const c = Math.floor(rng() * gridSize);
-    if (occupied.has(`${r},${c}`)) continue;
-
-    const shuffledDirs = [...dirs].sort(() => rng() - 0.5);
-    let chosenDir: Direction | null = null;
-    for (const d of shuffledDirs) {
-      if (isRayClear(r, c, d)) {
-        chosenDir = d;
-        break;
+  // Multiple dense passes so almost every cell on the board is packed with interlocking arrows
+  for (let pass = 0; pass < 4; pass++) {
+    const allCells: GridCell[] = [];
+    for (let r = 0; r < gridSize; r++) {
+      for (let c = 0; c < gridSize; c++) {
+        if (!occupied.has(`${r},${c}`)) allCells.push({ row: r, col: c });
       }
     }
-    if (!chosenDir) continue;
+    allCells.sort(() => rng() - 0.5);
 
-    // Grow a winding tail from (r, c)
-    const segments: GridCell[] = [{ row: r, col: c }];
-    occupied.add(`${r},${c}`);
-    const desiredLen = 2 + Math.floor(rng() * (maxSnakeLen - 1));
+    for (const cell of allCells) {
+      if (occupied.has(`${cell.row},${cell.col}`)) continue;
 
-    let curR = r;
-    let curC = c;
-    for (let step = 1; step < desiredLen; step++) {
-      const neighbors = dirs
-        .map((d) => {
-          const { dr, dc } = dirDelta(d);
-          return { row: curR + dr, col: curC + dc };
-        })
-        .filter(
-          (pt) =>
-            pt.row >= 0 &&
-            pt.row < gridSize &&
-            pt.col >= 0 &&
-            pt.col < gridSize &&
-            !occupied.has(`${pt.row},${pt.col}`)
-        );
-
-      if (neighbors.length === 0) break;
-      const pick = neighbors[Math.floor(rng() * neighbors.length)];
-      segments.push(pick);
-      occupied.add(`${pick.row},${pick.col}`);
-      curR = pick.row;
-      curC = pick.col;
-    }
-
-    nodes.push({
-      id: nextId++,
-      row: r,
-      col: c,
-      segments,
-      dir: chosenDir,
-      color: getPortColor(r, c, chosenDir),
-      iceHits: 0,
-      offsetX: 0,
-      offsetY: 0,
-      vx: 0,
-      vy: 0,
-      state: 'idle',
-      bounceProgress: 0,
-    });
-  }
-
-  // Add Ice/Locked nodes from Level 6+
-  if (level >= 6 && nodes.length > 4) {
-    const iceCount = Math.min(Math.floor(level / 4), 4);
-    for (let i = 0; i < iceCount; i++) {
-      const idx = Math.floor(rng() * Math.max(1, nodes.length - 2));
-      if (nodes[idx].iceHits === 0) {
-        nodes[idx].iceHits = 2;
+      const shuffledDirs = [...dirs].sort(() => rng() - 0.5);
+      let chosenDir: Direction | null = null;
+      for (const d of shuffledDirs) {
+        if (isRayClear(cell.row, cell.col, d)) {
+          chosenDir = d;
+          break;
+        }
       }
-    }
-  }
+      if (!chosenDir) continue;
 
-  // Add Splitter/Rotator floor tiles from Level 12+
-  const rotators: RotatorTile[] = [];
-  if (level >= 12) {
-    const rotCount = Math.min(2 + Math.floor((level - 12) / 5), 4);
-    for (let i = 0; i < rotCount; i++) {
-      const r = Math.floor(rng() * gridSize);
-      const c = Math.floor(rng() * gridSize);
-      if (!rotators.some((rt) => rt.row === r && rt.col === c)) {
-        rotators.push({ row: r, col: c });
+      // Never allow own tail to grow onto its own head's exit ray!
+      const forbiddenRay = getRayCells(cell.row, cell.col, chosenDir);
+      const segments: GridCell[] = [{ row: cell.row, col: cell.col }];
+      occupied.add(`${cell.row},${cell.col}`);
+
+      const desiredLen =
+        pass >= 2
+          ? 2
+          : minSnakeLen + Math.floor(rng() * (maxSnakeLen - minSnakeLen + 1));
+
+      let curR = cell.row;
+      let curC = cell.col;
+      let prevDir: Direction | null = null;
+
+      for (let step = 1; step < desiredLen; step++) {
+        const candidates = dirs
+          .map((d) => {
+            const { dr, dc } = dirDelta(d);
+            return { row: curR + dr, col: curC + dc, d };
+          })
+          .filter(
+            (pt) =>
+              pt.row >= 0 &&
+              pt.row < gridSize &&
+              pt.col >= 0 &&
+              pt.col < gridSize &&
+              !occupied.has(`${pt.row},${pt.col}`) &&
+              !forbiddenRay.has(`${pt.row},${pt.col}`)
+          );
+
+        if (candidates.length === 0) break;
+
+        // Slightly favor turns (65%) to create maze-like interlocking bends
+        candidates.sort((a, b) => {
+          const aTurn = prevDir && a.d !== prevDir ? 1 : 0;
+          const bTurn = prevDir && b.d !== prevDir ? 1 : 0;
+          if (aTurn !== bTurn && rng() < 0.65) return bTurn - aTurn;
+          return rng() - 0.5;
+        });
+
+        const pick = candidates[0];
+        segments.push({ row: pick.row, col: pick.col });
+        occupied.add(`${pick.row},${pick.col}`);
+        curR = pick.row;
+        curC = pick.col;
+        prevDir = pick.d;
       }
+
+      // If we only got a 1-cell stub on early passes, undo unless late pass
+      if (segments.length < 2) {
+        occupied.delete(`${cell.row},${cell.col}`);
+        continue;
+      }
+
+      nodes.push({
+        id: nextId++,
+        row: cell.row,
+        col: cell.col,
+        segments,
+        dir: chosenDir,
+        color: allColors[nextId % allColors.length],
+        iceHits: 0,
+        failedWarning: false,
+        exitDistancePx: 0,
+        bounceProgress: 0,
+        state: 'idle',
+      });
     }
   }
 
@@ -234,7 +223,7 @@ export function generateLevel(level: number): LevelData {
     gridSize,
     isBoss,
     nodes,
-    ports,
-    rotators,
+    ports: [],
+    rotators: [],
   };
 }

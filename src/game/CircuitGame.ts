@@ -1,25 +1,21 @@
-import { GAME_CONFIG, NodeColor, SkinTheme } from '../config/gameConfig';
+import { GAME_CONFIG, SkinTheme } from '../config/gameConfig';
 import { sound } from '../services/audio';
 import { haptics } from '../services/haptics';
 import { BoosterType, monetization } from '../services/monetization';
-import { dirDelta, EnergyNode, ExitPort, generateLevel, LevelData, rotateDirCW } from './levelGenerator';
+import { dirDelta, EnergyNode, generateLevel, LevelData, rotateDirCW } from './levelGenerator';
 
-interface Particle {
+interface ConfettiPiece {
   x: number;
   y: number;
   vx: number;
   vy: number;
+  rot: number;
+  vRot: number;
+  color: string;
+  w: number;
+  h: number;
   life: number;
   maxLife: number;
-  color: string;
-  size: number;
-}
-
-interface TrailPoint {
-  x: number;
-  y: number;
-  alpha: number;
-  color: string;
 }
 
 interface FloatingPopup {
@@ -29,6 +25,12 @@ interface FloatingPopup {
   color: string;
   life: number;
   maxLife: number;
+}
+
+interface DotPulse {
+  row: number;
+  col: number;
+  life: number;
 }
 
 export interface GameCallbacks {
@@ -63,9 +65,10 @@ export class CircuitGame {
   private overclock = false;
   private activeBooster: BoosterType | null = null;
 
-  private particles: Particle[] = [];
-  private trails: TrailPoint[] = [];
+  private confetti: ConfettiPiece[] = [];
   private popups: FloatingPopup[] = [];
+  private dotPulses: DotPulse[] = [];
+  private victoryBanner: string | null = null;
 
   private hitStopUntil = 0;
   private shakeUntil = 0;
@@ -73,7 +76,6 @@ export class CircuitGame {
   private rafId = 0;
   private isEnded = false;
 
-  // Layout metrics
   private boardX = 0;
   private boardY = 0;
   private boardSize = 0;
@@ -99,37 +101,36 @@ export class CircuitGame {
   public resize(): void {
     const rect = this.canvas.parentElement?.getBoundingClientRect();
     const w = rect ? rect.width : 360;
-    const h = rect ? rect.height : 420;
+    const h = rect ? rect.height : 480;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.floor(w * dpr);
     this.canvas.height = Math.floor(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const pad = 28; // space for outer Exit Ports
+    const pad = 22;
     const avail = Math.min(w, h) - pad * 2;
-    this.boardSize = Math.max(200, avail);
+    this.boardSize = Math.max(220, avail);
     this.boardX = (w - this.boardSize) / 2;
     this.boardY = (h - this.boardSize) / 2;
     if (this.levelData) {
       this.cellSize = this.boardSize / this.levelData.gridSize;
-      this.syncNodePositions();
     }
   }
 
   public startLevel(level: number): void {
     this.levelData = generateLevel(level);
     this.shields = GAME_CONFIG.maxShields;
-    this.movesLeft = this.levelData.nodes.length + Math.max(4, Math.floor(this.levelData.gridSize * 1.2));
+    this.movesLeft = this.levelData.nodes.length + Math.max(6, Math.floor(this.levelData.gridSize * 1.4));
     this.streak = 0;
     this.lastInputTime = performance.now();
     this.overclock = false;
     this.activeBooster = null;
-    this.particles = [];
-    this.trails = [];
+    this.confetti = [];
     this.popups = [];
+    this.dotPulses = [];
+    this.victoryBanner = null;
     this.isEnded = false;
     this.cellSize = this.boardSize / this.levelData.gridSize;
-    this.syncNodePositions();
     this.emitHud();
 
     cancelAnimationFrame(this.rafId);
@@ -163,27 +164,23 @@ export class CircuitGame {
     this.emitHud();
   }
 
+  public addExtraMoves(count: number): void {
+    this.movesLeft += count;
+    this.isEnded = false;
+    sound.playClear(2);
+    this.emitHud();
+  }
+
   public continueFromSamePhase(makeEasier: boolean): void {
     this.shields = GAME_CONFIG.maxShields;
     this.isEnded = false;
 
     if (makeEasier) {
-      const skin = this.getSkin();
-      // Crack all ice nodes to make the remaining puzzle easier
-      for (const node of this.levelData.nodes) {
-        if (node.state === 'idle' && node.iceHits > 0) {
-          node.iceHits = 0;
-          const pos = this.getHeadCenter(node);
-          this.spawnBurst(pos.x, pos.y, '#bae6fd', 8);
-        }
-      }
-      // Clear up to continueEaseClearCount idle nodes
       const idleNodes = this.levelData.nodes.filter((n) => n.state === 'idle');
       const toClear = idleNodes.slice(0, GAME_CONFIG.continueEaseClearCount);
       for (const node of toClear) {
         node.state = 'cleared';
-        const pos = this.getHeadCenter(node);
-        this.spawnBurst(pos.x, pos.y, skin.colors[node.color].glow, 14);
+        this.pulseDotsForNode(node);
       }
     }
 
@@ -192,35 +189,15 @@ export class CircuitGame {
 
     const remaining = this.levelData.nodes.filter((n) => n.state !== 'cleared').length;
     if (remaining === 0 && !this.isEnded) {
-      this.isEnded = true;
-      sound.playVictory();
-      const cfg = GAME_CONFIG.economy;
-      const coinsEarned = cfg.baseLevelCoins + this.levelData.level * cfg.coinsPerLevelStep;
-      const gemsEarned = cfg.baseLevelGems;
-      setTimeout(() => this.callbacks.onLevelComplete(coinsEarned, gemsEarned, false, 3), 320);
-    }
-  }
-
-  public addExtraMoves(count: number): void {
-    this.movesLeft += count;
-    this.isEnded = false;
-    sound.playClear(2);
-    this.emitHud();
-  }
-
-  private syncNodePositions(): void {
-    for (const node of this.levelData.nodes) {
-      if (node.state === 'idle') {
-        node.offsetX = 0;
-        node.offsetY = 0;
-      }
+      this.triggerVictory();
     }
   }
 
   private getHeadCenter(node: EnergyNode): { x: number; y: number } {
+    const { dr, dc } = dirDelta(node.dir);
     return {
-      x: this.boardX + (node.col + 0.5) * this.cellSize + node.offsetX,
-      y: this.boardY + (node.row + 0.5) * this.cellSize + node.offsetY,
+      x: this.boardX + (node.col + 0.5) * this.cellSize + dc * node.exitDistancePx,
+      y: this.boardY + (node.row + 0.5) * this.cellSize + dr * node.exitDistancePx,
     };
   }
 
@@ -268,12 +245,10 @@ export class CircuitGame {
     const node = this.getNodeAtCell(row, col);
     if (!node) return;
 
-    // Handle Booster targeting
     if (this.activeBooster === 'emp') {
       if (monetization.consumeBooster('emp')) {
         node.state = 'cleared';
-        const pos = this.getHeadCenter(node);
-        this.spawnBurst(pos.x, pos.y, this.getSkin().colors[node.color].glow, 18);
+        this.pulseDotsForNode(node);
         sound.playClear(3);
         this.activeBooster = null;
         this.onNodeCleared(node);
@@ -284,18 +259,11 @@ export class CircuitGame {
     if (this.activeBooster === 'rotate') {
       if (monetization.consumeBooster('rotate')) {
         node.dir = rotateDirCW(node.dir);
+        node.failedWarning = false;
         sound.playClick();
         this.activeBooster = null;
         this.emitHud();
       }
-      return;
-    }
-
-    // Locked / Ice node cannot be launched
-    if (node.iceHits > 0) {
-      sound.playImpact();
-      haptics.heavy();
-      this.shakeUntil = performance.now() + 90;
       return;
     }
 
@@ -323,10 +291,10 @@ export class CircuitGame {
     }
 
     if (blocker) {
-      // Collision!
       node.state = 'bouncing';
       node.bounceProgress = 0;
-      node.hitDistCells = Math.max(0.35, dist + 0.35);
+      node.failedWarning = true;
+      node.hitDistCells = Math.max(0.28, dist + 0.28);
       this.hitStopUntil = performance.now() + GAME_CONFIG.hitStopMs;
       this.shakeUntil = performance.now() + GAME_CONFIG.screenShakeMs;
       sound.playImpact();
@@ -339,13 +307,18 @@ export class CircuitGame {
 
       if (this.shields <= 0) {
         this.isEnded = true;
-        setTimeout(() => this.callbacks.onOutOfShields(), 260);
+        setTimeout(() => this.callbacks.onOutOfShields(), 280);
       }
     } else {
-      // Clear path to Exit Port!
+      node.failedWarning = false;
       node.state = 'launching';
-      node.vx = dc * GAME_CONFIG.nodeLaunchSpeed;
-      node.vy = dr * GAME_CONFIG.nodeLaunchSpeed;
+      node.exitDistancePx = 0;
+    }
+  }
+
+  private pulseDotsForNode(node: EnergyNode): void {
+    for (const seg of node.segments) {
+      this.dotPulses.push({ row: seg.row, col: seg.col, life: 0 });
     }
   }
 
@@ -360,63 +333,24 @@ export class CircuitGame {
     this.overclock = this.streak >= GAME_CONFIG.overclockThreshold;
 
     const headPos = this.getHeadCenter(node);
-    const popupText = this.overclock ? `⚡ x2 COMBO!` : this.streak >= 2 ? `NICE x${this.streak}!` : `+${10 * this.streak}`;
-    this.popups.push({
-      x: Math.min(this.boardX + this.boardSize - 30, Math.max(this.boardX + 30, headPos.x)),
-      y: Math.min(this.boardY + this.boardSize - 20, Math.max(this.boardY + 20, headPos.y)),
-      text: popupText,
-      color: this.overclock ? '#fcd34d' : '#38bdf8',
-      life: 0,
-      maxLife: 0.75,
-    });
-
-    // Crack adjacent Ice/Locked nodes, and auto-unlock any Ice node with no adjacent nodes left
-    for (const other of this.levelData.nodes) {
-      if (other.state === 'idle' && other.iceHits > 0) {
-        const dist = Math.abs(other.row - node.row) + Math.abs(other.col - node.col);
-        const hasAdjacentIdle = this.levelData.nodes.some(
-          (n) =>
-            n.state === 'idle' &&
-            n.id !== other.id &&
-            Math.abs(n.row - other.row) + Math.abs(n.col - other.col) === 1
-        );
-        if (dist === 1 || !hasAdjacentIdle) {
-          other.iceHits = !hasAdjacentIdle ? 0 : Math.max(0, other.iceHits - 1);
-          sound.playIceCrack();
-          const otherPos = this.getHeadCenter(other);
-          this.spawnBurst(otherPos.x, otherPos.y, '#bae6fd', 10);
-        }
-      }
-    }
-
-    // Trigger nearby Rotator tiles (rotate adjacent idle nodes 90° CW)
-    for (const rot of this.levelData.rotators) {
-      const dist = Math.abs(rot.row - node.row) + Math.abs(rot.col - node.col);
-      if (dist <= 1) {
-        const target = this.levelData.nodes.find(
-          (n) => n.state === 'idle' && n.row === rot.row && n.col === rot.col
-        );
-        if (target) {
-          target.dir = rotateDirCW(target.dir);
-        }
-      }
+    const clampedX = Math.min(this.boardX + this.boardSize - 32, Math.max(this.boardX + 32, headPos.x));
+    const clampedY = Math.min(this.boardY + this.boardSize - 24, Math.max(this.boardY + 24, headPos.y));
+    if (this.overclock) {
+      this.popups.push({
+        x: clampedX,
+        y: clampedY,
+        text: `2x OVERCLOCK`,
+        color: '#3b5bdb',
+        life: 0,
+        maxLife: 0.7,
+      });
     }
 
     this.emitHud();
 
     const remaining = this.levelData.nodes.filter((n) => n.state !== 'cleared').length;
     if (remaining === 0 && !this.isEnded) {
-      this.isEnded = true;
-      sound.playVictory();
-      haptics.success();
-      const stars = this.shields === GAME_CONFIG.maxShields && this.movesLeft >= 4 ? 3 : this.shields >= 2 ? 2 : 1;
-      const cfg = GAME_CONFIG.economy;
-      const baseCoins = cfg.baseLevelCoins + this.levelData.level * cfg.coinsPerLevelStep;
-      const bossCoins = this.levelData.isBoss ? cfg.bossLevelBonusCoins : 0;
-      const mult = this.overclock ? GAME_CONFIG.overclockMultiplier : 1;
-      const coinsEarned = (baseCoins + bossCoins) * mult;
-      const gemsEarned = cfg.baseLevelGems + (this.levelData.isBoss ? cfg.bossLevelBonusGems : 0);
-      setTimeout(() => this.callbacks.onLevelComplete(coinsEarned, gemsEarned, this.overclock, stars), 320);
+      this.triggerVictory();
     } else if (this.movesLeft <= 0 && remaining > 0 && !this.isEnded) {
       this.isEnded = true;
       const clearedPct = Math.round(((this.levelData.nodes.length - remaining) / this.levelData.nodes.length) * 100);
@@ -430,21 +364,49 @@ export class CircuitGame {
     }
   }
 
-  private spawnBurst(x: number, y: number, color: string, count: number): void {
-    for (let i = 0; i < count; i++) {
-      const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4;
-      const speed = 70 + Math.random() * 190;
-      this.particles.push({
-        x,
-        y,
-        vx: Math.cos(angle) * speed,
-        vy: Math.sin(angle) * speed,
+  private triggerVictory(): void {
+    this.isEnded = true;
+    sound.playVictory();
+    haptics.success();
+    const words = ['Superb!', 'Brilliant!', 'Flawless!', 'Awesome!'];
+    this.victoryBanner = words[this.levelData.level % words.length];
+    this.spawnConfetti();
+
+    const stars = this.shields === GAME_CONFIG.maxShields && this.movesLeft >= 4 ? 3 : this.shields >= 2 ? 2 : 1;
+    const cfg = GAME_CONFIG.economy;
+    const baseCoins = cfg.baseLevelCoins + this.levelData.level * cfg.coinsPerLevelStep;
+    const bossCoins = this.levelData.isBoss ? cfg.bossLevelBonusCoins : 0;
+    const mult = this.overclock ? GAME_CONFIG.overclockMultiplier : 1;
+    const coinsEarned = (baseCoins + bossCoins) * mult;
+    const gemsEarned = cfg.baseLevelGems + (this.levelData.isBoss ? cfg.bossLevelBonusGems : 0);
+
+    setTimeout(() => this.callbacks.onLevelComplete(coinsEarned, gemsEarned, this.overclock, stars), 950);
+  }
+
+  private spawnConfetti(): void {
+    const w = this.canvas.clientWidth;
+    const h = this.canvas.clientHeight;
+    const colors = ['#3b5bdb', '#111827', '#94a3b8', '#6366f1', '#cbd5e1'];
+    for (let i = 0; i < 65; i++) {
+      const fromLeft = i % 2 === 0;
+      this.confetti.push({
+        x: fromLeft ? 10 : w - 10,
+        y: h * 0.72 + Math.random() * 60,
+        vx: (fromLeft ? 1 : -1) * (90 + Math.random() * 240),
+        vy: -(280 + Math.random() * 340),
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 10,
+        color: colors[i % colors.length],
+        w: 6 + Math.random() * 5,
+        h: 4 + Math.random() * 4,
         life: 0,
-        maxLife: 0.35 + Math.random() * 0.25,
-        color,
-        size: 2.5 + Math.random() * 3,
+        maxLife: 1.5,
       });
     }
+  }
+
+  private getPathLengthPx(node: EnergyNode): number {
+    return Math.max(0, node.segments.length - 1) * this.cellSize;
   }
 
   private update(now: number): void {
@@ -453,36 +415,14 @@ export class CircuitGame {
 
     if (now < this.hitStopUntil) return;
 
-    const skin = this.getSkin();
-
-    // Update launching / bouncing nodes
     for (const node of this.levelData.nodes) {
       if (node.state === 'launching') {
-        node.offsetX += node.vx * dt;
-        node.offsetY += node.vy * dt;
-        const headPos = this.getHeadCenter(node);
-        this.trails.push({
-          x: headPos.x,
-          y: headPos.y,
-          alpha: 0.85,
-          color: skin.colors[node.color].glow,
-        });
-
-        const outOfBounds =
-          headPos.x < this.boardX - 18 ||
-          headPos.x > this.boardX + this.boardSize + 18 ||
-          headPos.y < this.boardY - 18 ||
-          headPos.y > this.boardY + this.boardSize + 18;
-
-        if (outOfBounds) {
+        node.exitDistancePx += GAME_CONFIG.nodeLaunchSpeed * dt;
+        const maxDist = this.getPathLengthPx(node) + this.boardSize + 60;
+        if (node.exitDistancePx >= maxDist) {
           node.state = 'cleared';
-          this.spawnBurst(headPos.x, headPos.y, skin.colors[node.color].glow, 16);
+          this.pulseDotsForNode(node);
           sound.playClear(this.streak + 1);
-
-          // Pulse matching Exit Port
-          const port = this.findExitPort(node);
-          if (port) port.pulse = 1;
-
           this.onNodeCleared(node);
         }
       } else if (node.state === 'bouncing') {
@@ -490,54 +430,35 @@ export class CircuitGame {
         if (node.bounceProgress >= 1) {
           node.state = 'idle';
           node.bounceProgress = 0;
-          node.offsetX = 0;
-          node.offsetY = 0;
+          node.exitDistancePx = 0;
         } else {
           const t = Math.sin(node.bounceProgress * Math.PI);
-          const { dr, dc } = dirDelta(node.dir);
-          const distPx = (node.hitDistCells ?? 0.35) * this.cellSize;
-          node.offsetX = dc * distPx * t;
-          node.offsetY = dr * distPx * t;
+          node.exitDistancePx = (node.hitDistCells ?? 0.28) * this.cellSize * t;
         }
       }
     }
 
-    // Update particles
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.life += dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vx *= 0.94;
-      p.vy *= 0.94;
-      if (p.life >= p.maxLife) this.particles.splice(i, 1);
+    for (let i = this.dotPulses.length - 1; i >= 0; i--) {
+      this.dotPulses[i].life += dt;
+      if (this.dotPulses[i].life >= 0.45) this.dotPulses.splice(i, 1);
     }
 
-    // Update trails
-    for (let i = this.trails.length - 1; i >= 0; i--) {
-      this.trails[i].alpha -= dt * 3.5;
-      if (this.trails[i].alpha <= 0) this.trails.splice(i, 1);
+    for (let i = this.confetti.length - 1; i >= 0; i--) {
+      const c = this.confetti[i];
+      c.life += dt;
+      c.vy += 680 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.rot += c.vRot * dt;
+      if (c.life >= c.maxLife) this.confetti.splice(i, 1);
     }
 
-    // Update floating popups
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i];
       pop.life += dt;
-      pop.y -= 38 * dt;
+      pop.y -= 34 * dt;
       if (pop.life >= pop.maxLife) this.popups.splice(i, 1);
     }
-
-    // Update port pulses
-    for (const port of this.levelData.ports) {
-      if (port.pulse > 0) port.pulse = Math.max(0, port.pulse - dt * 3);
-    }
-  }
-
-  private findExitPort(node: EnergyNode): ExitPort | undefined {
-    if (node.dir === 'UP') return this.levelData.ports.find((p) => p.side === 'TOP' && p.index === node.col);
-    if (node.dir === 'DOWN') return this.levelData.ports.find((p) => p.side === 'BOTTOM' && p.index === node.col);
-    if (node.dir === 'LEFT') return this.levelData.ports.find((p) => p.side === 'LEFT' && p.index === node.row);
-    return this.levelData.ports.find((p) => p.side === 'RIGHT' && p.index === node.row);
   }
 
   private render(now: number): void {
@@ -545,6 +466,7 @@ export class CircuitGame {
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     const skin = this.getSkin();
+    const isLight = skin.id === 'cyber_slate';
 
     ctx.clearRect(0, 0, w, h);
 
@@ -555,212 +477,177 @@ export class CircuitGame {
       ctx.translate(dx, dy);
     }
 
-    // Board background
-    ctx.fillStyle = skin.boardBg;
-    this.roundRect(ctx, this.boardX - 6, this.boardY - 6, this.boardSize + 12, this.boardSize + 12, 16);
-    ctx.fill();
-
-    // Overclock glowing border
-    if (this.overclock) {
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 3;
-      ctx.shadowColor = '#f59e0b';
-      ctx.shadowBlur = 16;
-      this.roundRect(ctx, this.boardX - 6, this.boardY - 6, this.boardSize + 12, this.boardSize + 12, 16);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    }
-
-    // Grid cells
+    // Subtle Dot Grid (like Arrows)
     const g = this.levelData.gridSize;
+    const baseDotRadius = Math.max(1.5, Math.min(3.2, this.cellSize * 0.08));
     for (let r = 0; r < g; r++) {
       for (let c = 0; c < g; c++) {
-        const cx = this.boardX + c * this.cellSize;
-        const cy = this.boardY + r * this.cellSize;
-        ctx.fillStyle = skin.cellBg;
-        this.roundRect(ctx, cx + 2, cy + 2, this.cellSize - 4, this.cellSize - 4, 8);
+        const cx = this.boardX + (c + 0.5) * this.cellSize;
+        const cy = this.boardY + (r + 0.5) * this.cellSize;
+        const pulse = this.dotPulses.find((dp) => dp.row === r && dp.col === c);
+        const extraR = pulse ? Math.sin((pulse.life / 0.45) * Math.PI) * baseDotRadius * 1.4 : 0;
+        ctx.fillStyle = pulse
+          ? '#a5b4fc'
+          : isLight
+            ? '#d6dcf0'
+            : 'rgba(148, 163, 184, 0.25)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseDotRadius + extraR, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Rotator floor tiles
-    for (const rot of this.levelData.rotators) {
-      const rx = this.boardX + (rot.col + 0.5) * this.cellSize;
-      const ry = this.boardY + (rot.row + 0.5) * this.cellSize;
-      ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(rx, ry, this.cellSize * 0.34, 0, Math.PI * 1.5);
-      ctx.stroke();
-    }
-
-    // Exit Ports along outer border
-    for (const port of this.levelData.ports) {
-      const colInfo = skin.colors[port.color];
-      const pw = this.cellSize * 0.52;
-      const ph = 8 + port.pulse * 5;
-      let px = 0;
-      let py = 0;
-      let rw = pw;
-      let rh = ph;
-
-      if (port.side === 'TOP') {
-        px = this.boardX + (port.index + 0.5) * this.cellSize - pw / 2;
-        py = this.boardY - ph - 6;
-      } else if (port.side === 'BOTTOM') {
-        px = this.boardX + (port.index + 0.5) * this.cellSize - pw / 2;
-        py = this.boardY + this.boardSize + 6;
-      } else if (port.side === 'LEFT') {
-        rw = ph;
-        rh = pw;
-        px = this.boardX - ph - 6;
-        py = this.boardY + (port.index + 0.5) * this.cellSize - pw / 2;
-      } else {
-        rw = ph;
-        rh = pw;
-        px = this.boardX + this.boardSize + 6;
-        py = this.boardY + (port.index + 0.5) * this.cellSize - pw / 2;
-      }
-
-      ctx.fillStyle = colInfo.fill;
-      ctx.shadowColor = colInfo.glow;
-      ctx.shadowBlur = 6 + port.pulse * 12;
-      this.roundRect(ctx, px, py, rw, rh, 4);
-      ctx.fill();
-      ctx.shadowBlur = 0;
-    }
-
-    // Trails
-    for (const t of this.trails) {
-      ctx.globalAlpha = Math.max(0, t.alpha);
-      ctx.fillStyle = t.color;
-      ctx.beginPath();
-      ctx.arc(t.x, t.y, this.cellSize * 0.16, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // Energy Nodes
+    // Winding Arrows
     for (const node of this.levelData.nodes) {
       if (node.state === 'cleared') continue;
-      this.drawNode(ctx, node, skin);
+      this.drawArrowPath(ctx, node, isLight, now);
     }
 
-    // Particles
-    for (const p of this.particles) {
-      ctx.globalAlpha = Math.max(0, 1 - p.life / p.maxLife);
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-
-    // 4-second Idle Hint Shimmer on a valid clearable node
+    // 4-second Idle Hint Shimmer on a valid clearable arrow
     if (!this.isEnded && now - this.lastInputTime >= 4000) {
       const hintNode = this.findHintNode();
       if (hintNode) {
         const pulse = 0.5 + 0.5 * Math.sin(now * 0.008);
         const headPos = this.getHeadCenter(hintNode);
-        ctx.strokeStyle = `rgba(255, 255, 255, ${0.4 + pulse * 0.6})`;
-        ctx.lineWidth = 3;
-        const s = this.cellSize * (0.86 + pulse * 0.08);
-        this.roundRect(ctx, headPos.x - s / 2, headPos.y - s / 2, s, s, 12);
+        ctx.strokeStyle = `rgba(59, 91, 219, ${0.35 + pulse * 0.65})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(headPos.x, headPos.y, this.cellSize * (0.36 + pulse * 0.08), 0, Math.PI * 2);
         ctx.stroke();
       }
     }
 
-    // Floating score / combo popups
+    // Floating popups
     for (const pop of this.popups) {
       ctx.globalAlpha = Math.max(0, 1 - pop.life / pop.maxLife);
       ctx.fillStyle = pop.color;
-      ctx.font = '900 15px Inter, sans-serif';
+      ctx.font = '800 14px Inter, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(pop.text, pop.x, pop.y);
+    }
+    ctx.globalAlpha = 1;
+
+    // Victory Praise Banner + Confetti
+    if (this.victoryBanner) {
+      ctx.fillStyle = isLight ? '#1e293b' : '#f8fafc';
+      ctx.font = '800 28px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(this.victoryBanner, w / 2, h * 0.44);
+    }
+
+    for (const c of this.confetti) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.rotate(c.rot);
+      ctx.globalAlpha = Math.max(0, 1 - c.life / c.maxLife);
+      ctx.fillStyle = c.color;
+      ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
 
     ctx.restore();
   }
 
-  private drawNode(ctx: CanvasRenderingContext2D, node: EnergyNode, skin: SkinTheme): void {
-    const colInfo = skin.colors[node.color as NodeColor];
-    const headPos = this.getHeadCenter(node);
-
-    ctx.save();
-
-    // Draw winding neon circuit ribbon from tail to head
-    const pts = [...node.segments].reverse().map((s) => ({
-      x: this.boardX + (s.col + 0.5) * this.cellSize + node.offsetX,
-      y: this.boardY + (s.row + 0.5) * this.cellSize + node.offsetY,
+  private getSlitheredPoints(node: EnergyNode): Array<{ x: number; y: number }> {
+    // Points ordered from tail -> ... -> head
+    const basePts = [...node.segments].reverse().map((s) => ({
+      x: this.boardX + (s.col + 0.5) * this.cellSize,
+      y: this.boardY + (s.row + 0.5) * this.cellSize,
     }));
 
-    if (pts.length > 0) {
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    const { dr, dc } = dirDelta(node.dir);
+    const d = node.exitDistancePx;
 
-      // Outer neon glow ribbon
-      ctx.strokeStyle = colInfo.fill;
-      ctx.shadowColor = colInfo.glow;
-      ctx.shadowBlur = 12;
-      ctx.lineWidth = this.cellSize * 0.42;
+    if (d <= 0) {
+      return basePts;
+    }
+
+    // Extend head point forward along exit ray
+    const headBase = basePts[basePts.length - 1];
+    const extendedPts = [
+      ...basePts,
+      { x: headBase.x + dc * d, y: headBase.y + dr * d },
+    ];
+
+    // Trim `d` distance from the tail end so the whole arrow slithers along its own corners!
+    let trim = d;
+    while (trim > 0 && extendedPts.length >= 2) {
+      const p0 = extendedPts[0];
+      const p1 = extendedPts[1];
+      const segLen = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+      if (segLen <= trim + 0.01) {
+        trim -= segLen;
+        extendedPts.shift();
+      } else {
+        const ratio = trim / segLen;
+        extendedPts[0] = {
+          x: p0.x + (p1.x - p0.x) * ratio,
+          y: p0.y + (p1.y - p0.y) * ratio,
+        };
+        trim = 0;
+      }
+    }
+
+    return extendedPts;
+  }
+
+  private drawArrowPath(ctx: CanvasRenderingContext2D, node: EnergyNode, isLight: boolean, _now: number): void {
+    const pts = this.getSlitheredPoints(node);
+    if (pts.length === 0) return;
+
+    let strokeColor = isLight ? '#111827' : '#e2e8f0';
+    if (node.state === 'launching') {
+      strokeColor = '#3b5bdb';
+    } else if (node.failedWarning || node.state === 'bouncing') {
+      strokeColor = '#ef4444';
+    }
+
+    const lineW = Math.max(2.4, Math.min(5, this.cellSize * 0.13));
+
+    ctx.save();
+    ctx.strokeStyle = strokeColor;
+    ctx.fillStyle = strokeColor;
+    ctx.lineWidth = lineW;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const head = pts[pts.length - 1];
+    const { dr, dc } = dirDelta(node.dir);
+    const arrowLen = Math.max(7, Math.min(13, this.cellSize * 0.3));
+    const arrowHalfW = Math.max(4.5, Math.min(8, this.cellSize * 0.19));
+
+    // Draw line stopping slightly behind arrowhead base so tip is razor-sharp
+    if (pts.length >= 2) {
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) {
+      for (let i = 1; i < pts.length - 1; i++) {
         ctx.lineTo(pts[i].x, pts[i].y);
       }
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-
-      // Inner bright circuit core
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-      ctx.lineWidth = this.cellSize * 0.13;
-      ctx.beginPath();
-      ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length; i++) {
-        ctx.lineTo(pts[i].x, pts[i].y);
-      }
+      ctx.lineTo(head.x - dc * (arrowLen * 0.45), head.y - dr * (arrowLen * 0.45));
       ctx.stroke();
     }
 
-    // Crisp directional arrowhead at head
-    ctx.translate(headPos.x, headPos.y);
-    ctx.fillStyle = colInfo.arrow;
-    ctx.save();
+    // Crisp triangular arrowhead at tip
+    ctx.translate(head.x, head.y);
     if (node.dir === 'RIGHT') ctx.rotate(Math.PI / 2);
     else if (node.dir === 'DOWN') ctx.rotate(Math.PI);
     else if (node.dir === 'LEFT') ctx.rotate(-Math.PI / 2);
 
-    const a = this.cellSize * 0.24;
     ctx.beginPath();
-    ctx.moveTo(0, -a);
-    ctx.lineTo(a * 0.85, a * 0.6);
-    ctx.lineTo(0, a * 0.22);
-    ctx.lineTo(-a * 0.85, a * 0.6);
+    ctx.moveTo(0, -arrowLen * 0.55);
+    ctx.lineTo(arrowHalfW, arrowLen * 0.45);
+    ctx.lineTo(-arrowHalfW, arrowLen * 0.45);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
-
-    // Ice / Lock overlay (badge in top-right corner of head)
-    if (node.iceHits > 0) {
-      const half = this.cellSize * 0.38;
-      ctx.fillStyle = '#0f172a';
-      ctx.beginPath();
-      ctx.arc(half - 4, -half + 4, 9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#e0f2fe';
-      ctx.font = `bold ${Math.max(10, Math.floor(this.cellSize * 0.22))}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`❄${node.iceHits}`, half - 4, -half + 4);
-    }
 
     ctx.restore();
   }
 
   private findHintNode(): EnergyNode | undefined {
     for (const node of this.levelData.nodes) {
-      if (node.state !== 'idle' || node.iceHits > 0) continue;
+      if (node.state !== 'idle') continue;
       const { dr, dc } = dirDelta(node.dir);
       let cr = node.row + dr;
       let cc = node.col + dc;
@@ -776,22 +663,5 @@ export class CircuitGame {
       if (!blocked) return node;
     }
     return undefined;
-  }
-
-  private roundRect(
-    ctx: CanvasRenderingContext2D,
-    x: number,
-    y: number,
-    w: number,
-    h: number,
-    r: number
-  ): void {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
   }
 }
