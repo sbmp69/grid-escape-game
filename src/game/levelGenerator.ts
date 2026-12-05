@@ -37,6 +37,7 @@ export interface LevelData {
   level: number;
   gridSize: number;
   isBoss: boolean;
+  shapeMask: boolean[][];
   nodes: EnergyNode[];
   ports: ExitPort[];
   rotators: RotatorTile[];
@@ -79,6 +80,37 @@ export function dirDelta(dir: Direction): { dr: number; dc: number } {
   }
 }
 
+function buildShapeMask(level: number, gridSize: number): boolean[][] {
+  const mask: boolean[][] = Array.from({ length: gridSize }, () => Array(gridSize).fill(true));
+  if (level <= 3 || gridSize < 6) return mask;
+
+  const shapes = ['diamond', 'hourglass', 'cross', 'frame', 'butterfly', 'square'] as const;
+  const shape = shapes[(level - 4) % shapes.length];
+  if (shape === 'square') return mask;
+
+  const mid = (gridSize - 1) / 2;
+  for (let r = 0; r < gridSize; r++) {
+    for (let c = 0; c < gridSize; c++) {
+      const dr = Math.abs(r - mid);
+      const dc = Math.abs(c - mid);
+      if (shape === 'diamond') {
+        mask[r][c] = dr + dc <= mid + 0.6;
+      } else if (shape === 'hourglass') {
+        mask[r][c] = dc <= dr + 1.1;
+      } else if (shape === 'cross') {
+        mask[r][c] = dr <= mid * 0.45 || dc <= mid * 0.45;
+      } else if (shape === 'frame') {
+        const inner = dr <= mid * 0.35 && dc <= mid * 0.35;
+        mask[r][c] = !inner;
+      } else if (shape === 'butterfly') {
+        // Tapered center waist, wide wings
+        mask[r][c] = dc >= 0.5 || dr <= mid * 0.45;
+      }
+    }
+  }
+  return mask;
+}
+
 export function generateLevel(level: number): LevelData {
   const isBoss = level % 5 === 0;
   // Aggressive grid scaling so players hit real brain-teasing density fast
@@ -89,10 +121,13 @@ export function generateLevel(level: number): LevelData {
     level <= 19 ? 10 :
     level <= 45 ? 12 : 14;
 
+  const shapeMask = buildShapeMask(level, gridSize);
   const allColors: NodeColor[] = ['cyan', 'magenta', 'amber', 'emerald'];
   const rng = createRng(level * 9973 + 1337);
 
   const occupied = new Set<string>();
+  const isCellValid = (r: number, c: number): boolean =>
+    r >= 0 && r < gridSize && c >= 0 && c < gridSize && shapeMask[r][c];
   const nodes: EnergyNode[] = [];
   const dirs: Direction[] = ['UP', 'DOWN', 'LEFT', 'RIGHT'];
 
@@ -133,7 +168,7 @@ export function generateLevel(level: number): LevelData {
     const allCells: GridCell[] = [];
     for (let r = 0; r < gridSize; r++) {
       for (let c = 0; c < gridSize; c++) {
-        if (!occupied.has(`${r},${c}`)) allCells.push({ row: r, col: c });
+        if (isCellValid(r, c) && !occupied.has(`${r},${c}`)) allCells.push({ row: r, col: c });
       }
     }
     // Prefer placing heads on cells that block existing rays for deeper dependency chains
@@ -156,10 +191,7 @@ export function generateLevel(level: number): LevelData {
         const neckR = cell.row - dr;
         const neckC = cell.col - dc;
         if (
-          neckR >= 0 &&
-          neckR < gridSize &&
-          neckC >= 0 &&
-          neckC < gridSize &&
+          isCellValid(neckR, neckC) &&
           !occupied.has(`${neckR},${neckC}`)
         ) {
           chosenDir = d;
@@ -193,10 +225,7 @@ export function generateLevel(level: number): LevelData {
           })
           .filter(
             (pt) =>
-              pt.row >= 0 &&
-              pt.row < gridSize &&
-              pt.col >= 0 &&
-              pt.col < gridSize &&
+              isCellValid(pt.row, pt.col) &&
               !occupied.has(`${pt.row},${pt.col}`) &&
               !forbiddenRay.has(`${pt.row},${pt.col}`)
           );
@@ -252,6 +281,7 @@ export function generateLevel(level: number): LevelData {
     level,
     gridSize,
     isBoss,
+    shapeMask,
     nodes,
     ports: [],
     rotators: [],

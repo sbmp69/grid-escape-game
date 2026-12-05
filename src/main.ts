@@ -2,6 +2,7 @@ import { GAME_CONFIG } from './config/gameConfig';
 import { CircuitGame } from './game/CircuitGame';
 import { sound } from './services/audio';
 import { BoosterType, IapSkuId, monetization } from './services/monetization';
+import { notifications } from './services/notifications';
 
 const app = document.getElementById('app')!;
 
@@ -223,6 +224,7 @@ function showVictoryModal(
       showStarterPackModal();
     } else {
       startCurrentLevel();
+notifications.initDailyReminders();
     }
   });
 }
@@ -288,6 +290,7 @@ function showNearMissModal(clearedPct: number) {
   document.getElementById('btn-near-miss-retry')!.addEventListener('click', () => {
     monetization.recordFail();
     startCurrentLevel();
+notifications.initDailyReminders();
 
 const splash = document.getElementById('splash-screen');
 if (splash) {
@@ -369,6 +372,7 @@ function showStarterPackModal() {
   document.getElementById('btn-buy-starter')!.addEventListener('click', () => {
     monetization.purchaseIap('starter_pack');
     startCurrentLevel();
+notifications.initDailyReminders();
 
 const splash = document.getElementById('splash-screen');
 if (splash) {
@@ -465,6 +469,7 @@ if (monetization.isDebugMode) {
     const next = Math.min(GAME_CONFIG.totalLevels, monetization.getState().currentLevel + 1);
     monetization.setLevelProgress(next);
     startCurrentLevel();
+notifications.initDailyReminders();
 
 const splash = document.getElementById('splash-screen');
 if (splash) {
@@ -482,6 +487,7 @@ if (splash) {
   document.getElementById('dbg-reset')!.addEventListener('click', () => {
     monetization.resetSave();
     startCurrentLevel();
+notifications.initDailyReminders();
 
 const splash = document.getElementById('splash-screen');
 if (splash) {
@@ -499,6 +505,7 @@ if (splash) {
 }
 
 startCurrentLevel();
+notifications.initDailyReminders();
 
 const splash = document.getElementById('splash-screen');
 if (splash) {

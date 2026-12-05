@@ -478,11 +478,12 @@ export class CircuitGame {
       ctx.translate(dx, dy);
     }
 
-    // Subtle Dot Grid (like Arrows)
+    // Subtle Dot Grid (only on cells inside the level's shape mask)
     const g = this.levelData.gridSize;
     const baseDotRadius = Math.max(1.5, Math.min(3.2, this.cellSize * 0.08));
     for (let r = 0; r < g; r++) {
       for (let c = 0; c < g; c++) {
+        if (!this.levelData.shapeMask[r]?.[c]) continue;
         const cx = this.boardX + (c + 0.5) * this.cellSize;
         const cy = this.boardY + (r + 0.5) * this.cellSize;
         const pulse = this.dotPulses.find((dp) => dp.row === r && dp.col === c);
