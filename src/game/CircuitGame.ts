@@ -442,7 +442,7 @@ export class CircuitGame {
     const bossCoins = this.levelData.isBoss ? cfg.bossLevelBonusCoins : 0;
     const mult = this.overclock ? GAME_CONFIG.overclockMultiplier : 1;
     const coinsEarned = (baseCoins + bossCoins) * mult;
-    const gemsEarned = cfg.baseLevelGems + (this.levelData.isBoss ? cfg.bossLevelBonusGems : 0);
+    const gemsEarned = this.levelData.level % 15 === 0 ? 5 : 0;
 
     setTimeout(() => this.callbacks.onLevelComplete(coinsEarned, gemsEarned, this.overclock, stars), 950);
   }

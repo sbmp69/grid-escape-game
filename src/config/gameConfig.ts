@@ -34,8 +34,8 @@ export const GAME_CONFIG = {
     baseLevelCoins: 40,
     coinsPerLevelStep: 8,
     bossLevelBonusCoins: 100,
-    baseLevelGems: 1,
-    bossLevelBonusGems: 3,
+    baseLevelGems: 0,
+    bossLevelBonusGems: 0,
     boosters: {
       emp: { id: 'emp', name: 'EMP Pulse', gemCost: 40, desc: 'Destroy any single node' },
       rotate: { id: 'rotate', name: 'Phase Rotate', gemCost: 25, desc: 'Rotate a node 90° CW' },

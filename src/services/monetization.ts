@@ -21,6 +21,7 @@ export interface PlayerSaveState {
   levelStars: Record<number, number>;
   lastDailyClaimDate: string; // YYYY-MM-DD
   dailyStreakDay: number; // 1..7
+  hasClaimedFirstDaily: boolean;
 }
 
 const STORAGE_KEY = 'circuit_escape_save_v1';
@@ -29,7 +30,7 @@ const DEFAULT_STATE: PlayerSaveState = {
   currentLevel: 1,
   highestLevel: 1,
   coins: 50,
-  gems: 20,
+  gems: 0,
   boosters: {
     emp: 1,
     rotate: 1,
@@ -47,6 +48,7 @@ const DEFAULT_STATE: PlayerSaveState = {
   levelStars: {},
   lastDailyClaimDate: '',
   dailyStreakDay: 0,
+  hasClaimedFirstDaily: false,
 };
 
 type Listener = (state: PlayerSaveState) => void;
@@ -241,9 +243,14 @@ class MonetizationService {
 
   public claimDailyReward(): { day: number; coins: number; gems: number } {
     const today = new Date().toISOString().slice(0, 10);
-    const nextDay = (this.state.dailyStreakDay % 7) + 1;
+    const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+    const isConsecutive = this.state.lastDailyClaimDate === yesterday;
+    const nextDay = isConsecutive ? (this.state.dailyStreakDay % 7) + 1 : 1;
+
     const coins = 30 * nextDay;
-    const gems = nextDay === 7 ? 5 : 2;
+    const gems = !this.state.hasClaimedFirstDaily ? 10 : 2;
+
+    this.state.hasClaimedFirstDaily = true;
     this.state.lastDailyClaimDate = today;
     this.state.dailyStreakDay = nextDay;
     this.state.coins += coins;
