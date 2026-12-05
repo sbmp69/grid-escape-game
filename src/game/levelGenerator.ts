@@ -141,7 +141,18 @@ export function generateLevel(level: number): LevelData {
       const shuffledDirs = [...dirs].sort(() => rng() - 0.5);
       let chosenDir: Direction | null = null;
       for (const d of shuffledDirs) {
-        if (isRayClear(cell.row, cell.col, d)) {
+        if (!isRayClear(cell.row, cell.col, d)) continue;
+        // Require the cell directly behind the head to be free so the arrow neck enters straight!
+        const { dr, dc } = dirDelta(d);
+        const neckR = cell.row - dr;
+        const neckC = cell.col - dc;
+        if (
+          neckR >= 0 &&
+          neckR < gridSize &&
+          neckC >= 0 &&
+          neckC < gridSize &&
+          !occupied.has(`${neckR},${neckC}`)
+        ) {
           chosenDir = d;
           break;
         }
@@ -150,19 +161,22 @@ export function generateLevel(level: number): LevelData {
 
       // Never allow own tail to grow onto its own head's exit ray!
       const forbiddenRay = getRayCells(cell.row, cell.col, chosenDir);
-      const segments: GridCell[] = [{ row: cell.row, col: cell.col }];
+      const { dr: hDr, dc: hDc } = dirDelta(chosenDir);
+      const neckCell = { row: cell.row - hDr, col: cell.col - hDc };
+      const segments: GridCell[] = [{ row: cell.row, col: cell.col }, neckCell];
       occupied.add(`${cell.row},${cell.col}`);
+      occupied.add(`${neckCell.row},${neckCell.col}`);
 
       const desiredLen =
         pass >= 2
           ? 2
           : minSnakeLen + Math.floor(rng() * (maxSnakeLen - minSnakeLen + 1));
 
-      let curR = cell.row;
-      let curC = cell.col;
-      let prevDir: Direction | null = null;
+      let curR = neckCell.row;
+      let curC = neckCell.col;
+      let prevDir: Direction | null = chosenDir;
 
-      for (let step = 1; step < desiredLen; step++) {
+      for (let step = 2; step < desiredLen; step++) {
         const candidates = dirs
           .map((d) => {
             const { dr, dc } = dirDelta(d);

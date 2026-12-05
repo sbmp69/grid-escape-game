@@ -618,19 +618,18 @@ export class CircuitGame {
     const arrowLen = Math.max(7, Math.min(13, this.cellSize * 0.3));
     const arrowHalfW = Math.max(4.5, Math.min(8, this.cellSize * 0.19));
 
-    // Draw line stopping slightly behind arrowhead base so tip is razor-sharp
+    // Draw full polyline cleanly through all corners to head center (zero diagonal kinks)
     if (pts.length >= 2) {
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
-      for (let i = 1; i < pts.length - 1; i++) {
+      for (let i = 1; i < pts.length; i++) {
         ctx.lineTo(pts[i].x, pts[i].y);
       }
-      ctx.lineTo(head.x - dc * (arrowLen * 0.45), head.y - dr * (arrowLen * 0.45));
       ctx.stroke();
     }
 
-    // Crisp triangular arrowhead at tip
-    ctx.translate(head.x, head.y);
+    // Crisp triangular arrowhead extending cleanly from head center
+    ctx.translate(head.x + dc * (arrowLen * 0.35), head.y + dr * (arrowLen * 0.35));
     if (node.dir === 'RIGHT') ctx.rotate(Math.PI / 2);
     else if (node.dir === 'DOWN') ctx.rotate(Math.PI);
     else if (node.dir === 'LEFT') ctx.rotate(-Math.PI / 2);
