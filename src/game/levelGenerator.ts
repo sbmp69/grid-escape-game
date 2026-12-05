@@ -1,4 +1,5 @@
 import { Direction, NodeColor } from '../config/gameConfig';
+import { buildShapeMask } from './shapeMasks';
 
 export interface GridCell {
   row: number;
@@ -80,46 +81,17 @@ export function dirDelta(dir: Direction): { dr: number; dc: number } {
   }
 }
 
-function buildShapeMask(level: number, gridSize: number): boolean[][] {
-  const mask: boolean[][] = Array.from({ length: gridSize }, () => Array(gridSize).fill(true));
-  if (level <= 2 || gridSize < 6) return mask;
-
-  const shapes = ['diamond', 'hourglass', 'cross', 'frame', 'butterfly', 'square'] as const;
-  const shape = shapes[(level - 3) % shapes.length];
-  if (shape === 'square') return mask;
-
-  const mid = (gridSize - 1) / 2;
-  for (let r = 0; r < gridSize; r++) {
-    for (let c = 0; c < gridSize; c++) {
-      const dr = Math.abs(r - mid);
-      const dc = Math.abs(c - mid);
-      if (shape === 'diamond') {
-        mask[r][c] = dr + dc <= mid + 0.6;
-      } else if (shape === 'hourglass') {
-        mask[r][c] = dc <= dr + 1.1;
-      } else if (shape === 'cross') {
-        mask[r][c] = dr <= mid * 0.45 || dc <= mid * 0.45;
-      } else if (shape === 'frame') {
-        const inner = dr <= mid * 0.35 && dc <= mid * 0.35;
-        mask[r][c] = !inner;
-      } else if (shape === 'butterfly') {
-        // Tapered center waist, wide wings
-        mask[r][c] = dc >= 0.5 || dr <= mid * 0.45;
-      }
-    }
-  }
-  return mask;
-}
-
 export function generateLevel(level: number): LevelData {
   const isBoss = level % 5 === 0;
-  // Aggressive grid scaling so players hit real brain-teasing density fast
+  // Scale smoothly from 4x4 (L1-2) up to 20x20 ultra-dense silhouette mazes
   const gridSize =
     level <= 2 ? 4 :
-    level <= 4 ? 6 :
-    level <= 9 ? 8 :
-    level <= 19 ? 10 :
-    level <= 45 ? 12 : 14;
+    level <= 5 ? 8 :
+    level <= 12 ? 10 :
+    level <= 24 ? 12 :
+    level <= 45 ? 14 :
+    level <= 90 ? 16 :
+    level <= 200 ? 18 : 20;
 
   const shapeMask = buildShapeMask(level, gridSize);
   const allColors: NodeColor[] = ['cyan', 'magenta', 'amber', 'emerald'];

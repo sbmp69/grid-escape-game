@@ -81,6 +81,17 @@ export class CircuitGame {
   private boardSize = 0;
   private cellSize = 0;
 
+  // Zoom & Pan for large dense grids
+  private zoom = 1;
+  private panX = 0;
+  private panY = 0;
+  private dragStartX = 0;
+  private dragStartY = 0;
+  private lastPanX = 0;
+  private lastPanY = 0;
+  private isDragging = false;
+  private pointerDownActive = false;
+
   constructor(canvas: HTMLCanvasElement, callbacks: GameCallbacks) {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
@@ -89,13 +100,21 @@ export class CircuitGame {
     this.callbacks = callbacks;
 
     this.handlePointerDown = this.handlePointerDown.bind(this);
+    this.handlePointerMove = this.handlePointerMove.bind(this);
+    this.handlePointerUp = this.handlePointerUp.bind(this);
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.addEventListener('pointermove', this.handlePointerMove);
+    this.canvas.addEventListener('pointerup', this.handlePointerUp);
+    this.canvas.addEventListener('pointercancel', this.handlePointerUp);
     this.resize();
   }
 
   public destroy(): void {
     cancelAnimationFrame(this.rafId);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    this.canvas.removeEventListener('pointermove', this.handlePointerMove);
+    this.canvas.removeEventListener('pointerup', this.handlePointerUp);
+    this.canvas.removeEventListener('pointercancel', this.handlePointerUp);
   }
 
   public resize(): void {
@@ -131,6 +150,9 @@ export class CircuitGame {
     this.dotPulses = [];
     this.victoryBanner = null;
     this.isEnded = false;
+    this.zoom = 1;
+    this.panX = 0;
+    this.panY = 0;
     this.cellSize = this.boardSize / this.levelData.gridSize;
     this.emitHud();
 
@@ -231,11 +253,52 @@ export class CircuitGame {
     return GAME_CONFIG.skins.find((s) => s.id === activeId) ?? GAME_CONFIG.skins[0];
   }
 
+  public toggleZoom(): number {
+    this.zoom = this.zoom > 1.1 ? 1 : 1.85;
+    if (this.zoom === 1) {
+      this.panX = 0;
+      this.panY = 0;
+    }
+    return this.zoom;
+  }
+
   private handlePointerDown(e: PointerEvent): void {
     if (this.isEnded) return;
+    this.pointerDownActive = true;
+    this.isDragging = false;
+    this.dragStartX = e.clientX;
+    this.dragStartY = e.clientY;
+    this.lastPanX = this.panX;
+    this.lastPanY = this.panY;
+  }
+
+  private handlePointerMove(e: PointerEvent): void {
+    if (!this.pointerDownActive || this.isEnded) return;
+    const dx = e.clientX - this.dragStartX;
+    const dy = e.clientY - this.dragStartY;
+    if (Math.hypot(dx, dy) > 8) {
+      this.isDragging = true;
+      if (this.zoom > 1) {
+        const maxPan = this.boardSize * 0.45;
+        this.panX = Math.max(-maxPan, Math.min(maxPan, this.lastPanX + dx));
+        this.panY = Math.max(-maxPan, Math.min(maxPan, this.lastPanY + dy));
+      }
+    }
+  }
+
+  private handlePointerUp(e: PointerEvent): void {
+    if (!this.pointerDownActive) return;
+    this.pointerDownActive = false;
+    if (this.isDragging || this.isEnded) return;
+
     const rect = this.canvas.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
+    const rawX = e.clientX - rect.left;
+    const rawY = e.clientY - rect.top;
+    const cx = rect.width / 2;
+    const cy = rect.height / 2;
+    // Invert zoom + pan transform
+    const px = (rawX - cx - this.panX) / this.zoom + cx;
+    const py = (rawY - cy - this.panY) / this.zoom + cy;
 
     const col = Math.floor((px - this.boardX) / this.cellSize);
     const row = Math.floor((py - this.boardY) / this.cellSize);
@@ -477,6 +540,11 @@ export class CircuitGame {
       const dy = (Math.random() - 0.5) * GAME_CONFIG.screenShakeIntensity * 2;
       ctx.translate(dx, dy);
     }
+
+    // Apply zoom & pan centered on canvas
+    ctx.translate(w / 2 + this.panX, h / 2 + this.panY);
+    ctx.scale(this.zoom, this.zoom);
+    ctx.translate(-w / 2, -h / 2);
 
     // Subtle Dot Grid (only on cells inside the level's shape mask)
     const g = this.levelData.gridSize;

@@ -12,6 +12,7 @@ app.innerHTML = `
       <div class="circle-actions">
         <button class="icon-circle-btn" id="nav-restart" title="Restart">↻</button>
         <button class="icon-circle-btn" id="nav-mute" title="Sound">🔊</button>
+        <button class="icon-circle-btn" id="nav-zoom" title="Zoom">🔍</button>
       </div>
 
       <div class="hearts-center" id="hud-shields">❤️❤️❤️</div>
@@ -174,6 +175,11 @@ document.getElementById('nav-lives')!.addEventListener('click', () => openShopMo
 document.getElementById('nav-mute')!.addEventListener('click', (e) => {
   sound.muted = !sound.muted;
   (e.currentTarget as HTMLButtonElement).textContent = sound.muted ? '🔇' : '🔊';
+});
+document.getElementById('nav-zoom')!.addEventListener('click', (e) => {
+  const z = game.toggleZoom();
+  (e.currentTarget as HTMLButtonElement).style.background = z > 1 ? '#3b5bdb' : '#eef2ff';
+  (e.currentTarget as HTMLButtonElement).style.color = z > 1 ? '#ffffff' : '#1e293b';
 });
 
 window.addEventListener('resize', () => game.resize());
