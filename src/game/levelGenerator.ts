@@ -82,10 +82,10 @@ export function dirDelta(dir: Direction): { dr: number; dc: number } {
 
 function buildShapeMask(level: number, gridSize: number): boolean[][] {
   const mask: boolean[][] = Array.from({ length: gridSize }, () => Array(gridSize).fill(true));
-  if (level <= 3 || gridSize < 6) return mask;
+  if (level <= 2 || gridSize < 6) return mask;
 
   const shapes = ['diamond', 'hourglass', 'cross', 'frame', 'butterfly', 'square'] as const;
-  const shape = shapes[(level - 4) % shapes.length];
+  const shape = shapes[(level - 3) % shapes.length];
   if (shape === 'square') return mask;
 
   const mid = (gridSize - 1) / 2;
