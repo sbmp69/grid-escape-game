@@ -207,7 +207,6 @@ function showVictoryModal(
         <div class="pill" style="justify-content:center; padding:10px;">
           +${coinsEarned} 🪙 &nbsp;&nbsp; +${gemsEarned} 💎
         </div>
-        ${showInterstitial ? '<p style="color:var(--amber)">📺 [Ad Break: Interstitial Ad]</p>' : ''}
         <button class="btn amber" id="btn-claim-2x">📺 Watch Ad for 2x Coins (+${coinsEarned})</button>
         <button class="btn" id="btn-next-level">Next Level →</button>
       </div>
