@@ -1,4 +1,5 @@
 import { GAME_CONFIG } from '../config/gameConfig';
+import { ads } from './ads';
 
 export type BoosterType = 'emp' | 'rotate' | 'shield';
 export type IapSkuId = keyof typeof GAME_CONFIG.economy.iapSkus;
@@ -155,6 +156,7 @@ class MonetizationService {
     if (skuId === 'remove_ads') {
       this.state.removeAds = true;
       this.state.gems += sku.gems;
+      ads.setRemoveAds(true);
     } else if (skuId === 'starter_pack') {
       if (this.state.starterPackPurchased) {
         return { success: false, message: 'Starter Pack already owned' };
@@ -239,8 +241,7 @@ class MonetizationService {
   }
 
   public simulateRewardedAd(onReward: () => void): void {
-    // In production Capacitor build, hook AdMob / AppLovin MAX rewarded video here
-    onReward();
+    ads.showRewarded(onReward);
   }
 
   public recordWin(level?: number, stars?: number): void {

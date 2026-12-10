@@ -27,21 +27,24 @@ jobs:
       - name: Install npm dependencies
         run: npm install --legacy-peer-deps
 
-      - name: Build web app
-        run: npm run build
-
-      - name: Sync Capacitor Android
-        run: npx cap sync android
-
-      - name: Build Debug APK and Signed Release AAB
-        working-directory: android
+      - name: Build Debug APK (Test Ads)
         run: |
+          VITE_ADMOB_TESTING=true npm run build
+          npx cap sync android
+          cd android
+          sed -i 's/\r$//' gradlew
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Build Signed Release AAB (Production Ads)
+        run: |
+          VITE_ADMOB_TESTING=false npm run build
+          npx cap sync android
+          cd android
           if [ ! -f app/release-key.jks ]; then
             keytool -genkey -v -keystore app/release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias circuitescape -storepass circuitescape123 -keypass circuitescape123 -dname "CN=ConNeural Tech LLP, O=ConNeural Tech LLP, C=IN"
           fi
-          sed -i 's/\r$//' gradlew
-          chmod +x gradlew
-          ./gradlew assembleDebug bundleRelease --no-daemon
+          ./gradlew bundleRelease --no-daemon
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

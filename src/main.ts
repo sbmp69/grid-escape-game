@@ -1,5 +1,6 @@
 import { GAME_CONFIG } from './config/gameConfig';
 import { CircuitGame } from './game/CircuitGame';
+import { ads } from './services/ads';
 import { sound } from './services/audio';
 import { BoosterType, IapSkuId, monetization } from './services/monetization';
 import { notifications } from './services/notifications';
@@ -225,6 +226,9 @@ function showVictoryModal(
 
   document.getElementById('btn-next-level')!.addEventListener('click', () => {
     monetization.setLevelProgress(nextLevel);
+    if (showInterstitial) {
+      ads.showInterstitial();
+    }
     if (monetization.shouldShowStarterPack(completedLevel)) {
       monetization.markStarterPackShown();
       showStarterPackModal();
@@ -499,6 +503,7 @@ if (monetization.isDebugMode) {
 
 startCurrentLevel();
 notifications.initDailyReminders();
+ads.init(monetization.getState().removeAds);
 
 const splash = document.getElementById('splash-screen');
 if (splash) {
