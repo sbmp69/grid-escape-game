@@ -16,9 +16,9 @@ const AD_IDS = IS_TESTING
       rewarded: 'ca-app-pub-3940256099942544/5224354917',
     }
   : {
-      banner: 'ca-app-pub-8386051374466236/7818610681',
-      interstitial: 'ca-app-pub-8386051374466236/9319394618',
-      rewarded: 'ca-app-pub-8386051374466236/8361536169',
+      banner: 'ca-app-pub-8386051374466236/1552334247',
+      interstitial: 'ca-app-pub-8386051374466236/8705220904',
+      rewarded: 'ca-app-pub-8386051374466236/4267282449',
     };
 
 class AdService {
