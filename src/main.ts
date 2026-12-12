@@ -223,10 +223,21 @@ function showVictoryModal(
     });
   });
 
-  document.getElementById('btn-next-level')!.addEventListener('click', () => {
+  document.getElementById('btn-next-level')!.addEventListener('click', async () => {
     monetization.setLevelProgress(nextLevel);
     if (showInterstitial) {
-      ads.showInterstitial();
+      modalRoot.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div style="font-size:28px;">📺</div>
+            <h2>We'll be right back</h2>
+            <p>Short ad break starting in a moment...</p>
+          </div>
+        </div>
+      `;
+      await new Promise((r) => setTimeout(r, 900));
+      await ads.showInterstitial();
+      modalRoot.innerHTML = '';
     }
     if (monetization.shouldShowStarterPack(completedLevel)) {
       monetization.markStarterPackShown();
